@@ -26,6 +26,9 @@ import {
   loadPromptHistoryForCwd,
 } from "./modes/history.ts";
 import { createDriverFactory } from "./orch/runtime.ts";
+import { createCaptureRecorder } from "./orch/capture.ts";
+import { registerRootProbe } from "./orch/root-probe.ts";
+import { ForkIneligibleError } from "./orch/eligibility.ts";
 import { resolveRoleRouting } from "./orch/routing.ts";
 import {
   createHousekeepingCompleter,
@@ -594,6 +597,9 @@ export default function piSubagent(pi: ExtensionAPI): void {
       requireContext,
       () => inheritedTools.snapshot(),
       () => limits.subagentExtensions,
+      // True-fork children mirror the parent's request-affecting settings
+      // (compaction/temperature/maxTokens) so their first request matches.
+      () => pi.getSettings(),
     );
   let driverFactory = makeDriverFactory();
   const toolsFor = (path: string) => agentTools(requireManager, path);
@@ -649,6 +655,24 @@ export default function piSubagent(pi: ExtensionAPI): void {
     if (manager) refreshWidget(ctx);
   });
   syncTools();
+  // Parent-side capture: the last request bytes the provider actually saw. True
+  // fork spawns replay these verbatim for a prompt-cache prefix hit. The handler
+  // must return undefined: the runner replaces the payload with any non-undefined
+  // handler result, and capture is a passive observer of the wire bytes.
+  const rootCapture = createCaptureRecorder({
+    getSessionId: () => requireContext().sessionManager.getSessionId(),
+    // /tree does not change the session id: the capture leaf is what lets
+    // eligibility prove the capture still belongs to the ACTIVE branch.
+    getLeafId: () => requireContext().sessionManager.getLeafId(),
+    getModel: () => requireContext().model,
+    getThinkingLevel: () => requireContext().thinkingLevel ?? "off",
+  });
+  // Nothing can fork while subagents are off, so the per-request parse is
+  // skipped entirely until the mode is turned back on (later requests recapture).
+  pi.on("before_provider_request", (event) =>
+    limits.subagentMode === "off" ? undefined : rootCapture.handler(event),
+  );
+
   pi.on("before_agent_start", async (event, ctx) => {
     // Re-verify on every turn: the Labs opt-in AND live checklist eligibility must both hold.
     const prompt = subagentPrompt(
@@ -661,6 +685,18 @@ export default function piSubagent(pi: ExtensionAPI): void {
     return {
       systemPrompt: `${event.systemPrompt}\n\n${prompt}`,
     };
+  });
+
+  // Command-driven forks can run before any request this process: the probe
+  // forces one complete payload into `rootCapture` without letting it reach the
+  // provider, so a relaunched session still forks on real bytes.
+  const rootProbe = registerRootProbe(pi, {
+    capture: rootCapture,
+    subagentMode: () => limits.subagentMode,
+    hasPendingRootTurn: () =>
+      rootTurnRunning ||
+      rootTurnTimer !== undefined ||
+      (manager !== undefined && pendingSummaries(requireContext()).length > 0),
   });
 
   const attachSession = async (
@@ -695,9 +731,39 @@ export default function piSubagent(pi: ExtensionAPI): void {
         const routing = resolveRoleRouting(requireContext().cwd, role);
         return { model: routing.model, thinkingLevel: routing.thinking };
       },
-      rootSnapshot: () =>
-        buildSessionContext(requireContext().sessionManager.getBranch())
-          .messages,
+      // Fork inputs of the main conversation: the captured request bytes plus the
+      // session file/leaf the child will forkFrom. No /tree invalidation bookkeeping
+      // here: /tree keeps the session id, so the real guard is the capture leaf —
+      // eligibility rejects a capture whose leaf is off the ACTIVE branch path.
+      rootForkInputs: () => {
+        const ctx = requireContext();
+        return {
+          captured: rootCapture.get(),
+          ...(rootCapture.unparsedApi() !== undefined
+            ? { unparsedApi: rootCapture.unparsedApi() }
+            : {}),
+          // Live entry ids, not the session id: forkFrom copies entries verbatim,
+          // so membership proves the capture still describes this branch even
+          // when the session id changed underneath it.
+          branchIds: new Set(ctx.sessionManager.getBranch().map((entry) => entry.id)),
+          sessionFile: ctx.sessionManager.getSessionFile(),
+          leafId: ctx.sessionManager.getLeafId(),
+          modelIdentity: ctx.model
+            ? {
+                provider: ctx.model.provider,
+                model: ctx.model.id,
+                api: ctx.model.api,
+              }
+            : undefined,
+        };
+      },
+      // Resolve through the live registry: undefined (unknown identity) refuses the
+      // fork. Virtual models resolve with api "pi-virtual" and are refused by
+      // eligibility, which owns that rule.
+      resolveForkModel: (identity) => {
+        const model = requireContext().modelRegistry.find(identity.provider, identity.model);
+        return model ? { api: model.api } : undefined;
+      },
       getType: getAgentSpec,
       toolsFor,
       onEventError: (error, event) => {
@@ -868,10 +934,20 @@ export default function piSubagent(pi: ExtensionAPI): void {
     let n = 1;
     while (taken.has(`${prefix}${base}-${n}`)) n++;
     const path = `${prefix}${base}-${n}`;
+    const start = () =>
+      current.scope("/root").spawn({ path, type: agentName, task, wait: false });
     try {
-      await current
-        .scope("/root")
-        .spawn({ path, type: agentName, task, wait: false });
+      try {
+        await start();
+      } catch (error) {
+        // A fork needs the parent's last request bytes. Only the command path
+        // can run before one exists, so probe once and retry with real bytes.
+        const stale =
+          error instanceof ForkIneligibleError &&
+          (error.reason === "no-capture" || error.reason === "session-mismatch");
+        if (!stale || !(await rootProbe.run(ctx))) throw error;
+        await start();
+      }
       persist();
       refreshWidget(ctx);
       ctx.ui.notify(

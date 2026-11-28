@@ -28,6 +28,7 @@ import type { ThreadView } from "../src/types.ts";
 import { AgentNavigationEditor } from "../src/ui/agent-navigation-editor.ts";
 import { StatusDialog } from "../src/ui/status-ui.ts";
 import { createDialogDriver } from "./helpers/dialogDriver.ts";
+import { createHookRegistry } from "./helpers/hooks.ts";
 
 class FakeTerminal implements Terminal {
   columns = 80;
@@ -45,6 +46,7 @@ class FakeTerminal implements Terminal {
   clearScreen() {}
   setTitle() {}
   setProgress() {}
+  setProgramStatus() {}
 }
 const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
 const thread = (
@@ -107,7 +109,7 @@ async function fixture(
     "list",
     () => options.threads ?? [],
   );
-  const hooks = new Map<string, Function>();
+  const { hooks, on } = createHookRegistry();
   const sessionManager = SessionManager.inMemory(cwd);
   sessionManager.appendMessage({
     role: "user",
@@ -140,7 +142,7 @@ async function fixture(
         return () => {};
       },
     },
-    on: (event: string, handler: Function) => hooks.set(event, handler),
+    on,
     registerTool() {},
     registerCommand: (_name: string, definition: any) => {
       command = definition;

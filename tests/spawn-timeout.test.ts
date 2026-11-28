@@ -4,18 +4,21 @@ import { testSpec } from "./helpers/spec.ts";
 import { ThreadManager } from "../src/orch/manager.ts";
 import type { ThreadEvent } from "../src/types.ts";
 import { agentTools } from "../src/orch/tools.ts";
+import { fakeForkSource, forkEnvironment } from "./helpers/fork.ts";
 
 function setup() {
   const events: ThreadEvent[] = [];
   const gates: Array<(error?: Error) => void> = [];
+  const env = forkEnvironment(undefined);
   const manager = new ThreadManager({
-    rootSnapshot: () => [],
     getType: (name) => testSpec(name, { description: "t", systemPrompt: "t" }),
     toolsFor: () => [],
     onEvent: (event) => events.push(event),
+    ...env.managerOptions,
     createDriver: async () => {
       let release: (error?: Error) => void = () => {};
       return {
+        ...fakeForkSource(env.session, env.captured),
         prompt: () =>
           new Promise<void>((resolve, reject) => {
             release = (e) => (e ? reject(e) : resolve());
@@ -196,7 +199,6 @@ for (const state of ["completed", "paused", "failed", "stopped"] as const) {
             createdAt: 0,
           },
           definition: testSpec("w", { description: "test", systemPrompt: "test" }),
-          inherited: [],
         },
       ]);
       await manager.steer("/root", "retained", "resume");

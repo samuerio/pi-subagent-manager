@@ -9,9 +9,10 @@ import {
   setKeybindings,
   Key,
   matchesKey,
+  truncateToWidth,
+  visibleWidth,
   type Keybinding,
 } from "@earendil-works/pi-tui";
-import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import {
   canOpenDialog,
   DIALOG_OPTIONS,
@@ -160,7 +161,7 @@ export class StatusDialog {
       this.syncRefresh();
       this.host.requestRender();
     }, delay);
-    if (typeof this.timer.unref === "function") this.timer.unref();
+    this.timer.unref?.();
   }
 
   private stopRefresh(): void {
@@ -337,15 +338,13 @@ export class StatusDialog {
       !inactive && summary ? summary : thread.status || (thread.description ? "" : thread.task);
     const env = dialogText(envTail ? `${modelLabel(thread)} · ${envTail}` : modelLabel(thread));
     const activity = ` ${stem}  ${env}`;
-    const first =
-      metricWidth >= width
-        ? truncateToWidth(metrics, width, "")
-        : (() => {
-            const left = truncateToWidth(identityLine, width - metricWidth - 1);
-            return (
-              left + " ".repeat(Math.max(1, width - visibleWidth(left) - metricWidth)) + metrics
-            );
-          })();
+    let first: string;
+    if (metricWidth >= width) {
+      first = truncateToWidth(metrics, width, "");
+    } else {
+      const left = truncateToWidth(identityLine, width - metricWidth - 1);
+      first = left + " ".repeat(Math.max(1, width - visibleWidth(left) - metricWidth)) + metrics;
+    }
     const second = truncateToWidth(
       this.theme.fg(inactive ? base : selected ? "accent" : "muted", activity),
       width,
@@ -374,7 +373,7 @@ export class StatusDialog {
     return ["", `${indent}${lines[0] ?? ""}`, ...lines.slice(1).map((line) => indent + line)];
   }
 
-  render(width: number): string[] {
+  render(width: number): readonly string[] {
     this.syncRefresh();
     const rows = this.rows();
     const height = this.navigation?.fullscreen
@@ -637,18 +636,19 @@ export class AgentNavigationController {
         overlayOptions: { width: "100%", maxHeight: "100%", row: 0, col: 0, margin: 0 },
       },
     );
-    this.opening = task
+    // The local name lets the cleanup compare against this exact overlay, not a newer one.
+    const opening = task
       .then(() => {
         if (failed) throw failure;
       })
       .finally(() => {
         // Also clean up if the host rejects mounting after our factory returned.
         ownedSession?.dispose();
-        if (this.opening === result) this.opening = undefined;
+        if (this.opening === opening) this.opening = undefined;
         if (generation === this.generation) this.session = undefined;
       });
-    const result = this.opening;
-    return result;
+    this.opening = opening;
+    return opening;
   }
 }
 

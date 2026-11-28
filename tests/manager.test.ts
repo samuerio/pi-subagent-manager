@@ -2,6 +2,13 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { testSpec } from "./helpers/spec.ts";
+import {
+  createSessionFixture,
+  fakeForkSource,
+  forkCaptureLine,
+  forkEnvironment,
+  testCapture,
+} from "./helpers/fork.ts";
 import { ThreadManager } from "../src/orch/manager.ts";
 import { TranscriptChannel } from "../src/orch/transcript.ts";
 import type {
@@ -80,25 +87,23 @@ function fixture(extra: Partial<ManagerOptions> = {}) {
     }
   >();
   const events: ThreadEvent[] = [];
-  const root = [user("root context")];
-  const manager = new ThreadManager({
-    rootSnapshot: () => root,
-    getType: (name) => ({ ...workerType, name }),
-    toolsFor: () => [],
-    onEvent: (event) => events.push(event),
-    createDriver: async (options) => {
+  const env = forkEnvironment(undefined);
+  const { createDriver: createOverride, ...rest } = extra;
+  const makeDriver =
+    createOverride ??
+    (async (options: DriverOptions) => {
       let finish = () => {};
       const data = {
         options,
         driver: {} as AgentDriver,
         finish: () => finish(),
         steering: [] as string[],
-        messages: structuredClone(options.inherited),
+        messages: [] as AgentMessage[],
         runs: [] as string[],
         disposed: false,
       };
       data.driver = {
-        sessionFile: `/tmp/${options.path.replaceAll("/", "-")}.jsonl`,
+        ...fakeForkSource(env.session, env.captured),
         prompt: async (message) => {
           data.runs.push(message);
           data.messages.push(user(message));
@@ -127,18 +132,30 @@ function fixture(extra: Partial<ManagerOptions> = {}) {
       };
       drivers.set(options.path, data);
       return data.driver;
+    });
+  const manager = new ThreadManager({
+    getType: (name) => ({ ...workerType, name }),
+    toolsFor: () => [],
+    onEvent: (event) => events.push(event),
+    ...env.managerOptions,
+    ...rest,
+    createDriver: async (options) => {
+      const driver = await makeDriver(options);
+      // Every fake slot can be a fork source for nested spawns.
+      if (driver.sessionFile === undefined) driver.sessionFile = env.session.file;
+      if (!driver.getForkCapture) driver.getForkCapture = () => env.captured;
+      return driver;
     },
-    ...extra,
   });
-  return { manager, drivers, events, root };
+  return { manager, drivers, events, env };
 }
 
-test("spawn stamps the role pin so an async spawn reports its model immediately", async () => {
+test("spawn stamps the role pin on a fresh root so an async spawn reports its model immediately", async () => {
   const { manager } = fixture({
     roleModel: (role) => ({ model: `p/${role}`, thinkingLevel: "high" }),
   });
   const view = await manager.spawn("/root", {
-    path: "worker",
+    path: "/worker",
     type: "worker",
     task: "do work",
     description: "Check spawn stamping",
@@ -149,8 +166,8 @@ test("spawn stamps the role pin so an async spawn reports its model immediately"
   assert.equal(view.state, "starting");
 });
 
-test("spawn snapshots only lexical parent; independent roots have no root context", async () => {
-  const { manager, drivers, root } = fixture();
+test("relative spawns fork only their lexical parent; absolute roots stay fresh", async () => {
+  const { manager, drivers, env } = fixture();
   await manager.spawn("/root", {
     path: "worker",
     type: "worker",
@@ -158,9 +175,12 @@ test("spawn snapshots only lexical parent; independent roots have no root contex
     wait: false,
   });
   await tick();
-  assert.deepEqual(drivers.get("/root/worker")!.options.inherited, root);
-  root.push(user("later root message"));
-  assert.equal(drivers.get("/root/worker")!.options.inherited.length, 1);
+  assert.deepEqual(drivers.get("/root/worker")!.options.fork, {
+    captured: env.captured,
+    parentSessionFile: env.session.file,
+    parentLeafId: env.session.leafId,
+  });
+  // A single-segment absolute path is a fresh independent root, not a fork.
   await manager.spawn("/root", {
     path: "/k",
     type: "worker",
@@ -168,7 +188,8 @@ test("spawn snapshots only lexical parent; independent roots have no root contex
     wait: false,
   });
   await tick();
-  assert.deepEqual(drivers.get("/k")!.options.inherited, []);
+  assert.equal(drivers.get("/k")!.options.fork, undefined);
+  // Nested relative spawns fork their immediate parent's live slot.
   await manager.spawn("/root", {
     path: "/k/l",
     type: "worker",
@@ -176,16 +197,13 @@ test("spawn snapshots only lexical parent; independent roots have no root contex
     wait: false,
   });
   await tick();
-  assert.deepEqual(
-    drivers.get("/k/l")!.options.inherited,
-    [user("separate")].map((message) => ({
-      ...message,
-      timestamp: drivers.get("/k")!.messages[0].timestamp,
-    })),
+  assert.equal(
+    drivers.get("/k/l")!.options.fork?.parentSessionFile,
+    drivers.get("/k")!.driver.sessionFile,
   );
   assert.equal(
-    drivers.get("/k/l")!.options.parentSessionFile,
-    drivers.get("/k")!.driver.sessionFile,
+    drivers.get("/k/l")!.options.fork?.captured.sessionId,
+    env.captured.sessionId,
   );
   await assert.rejects(
     manager.spawn("/root/worker", {
@@ -229,7 +247,8 @@ test("pause stops without handback; completed and paused revive SAME driver", as
   await tick();
   data.finish();
   await manager.wait("/root", paused.path);
-  assert.deepEqual(data.runs, ["first", "second", "third"]);
+  assert.match(data.runs[0]!, /lexical parent \(\/root\):\nfirst$/);
+  assert.deepEqual(data.runs.slice(1), ["second", "third"]);
   assert.equal(drivers.size, 1);
   await manager.shutdown();
 });
@@ -291,29 +310,28 @@ test("concurrent steer after failed startup reserves one restart and queues the 
   await manager.shutdown();
 });
 
-test("nested child reopens its parent first; a failed parent open is retried later", async () => {
-  let rejectParentOpen!: (error: Error) => void;
-  let parentAttempts = 0;
-  const childInherited: AgentMessage[][] = [];
-  const parent = gated({ sessionFile: "/tmp/worker.jsonl" });
-  parent.driver.snapshot = () =>
-    parent.runs.map((text) => ({ ...user(text), timestamp: 0 }));
-  const child = gated();
+test("a nested fork reads the restored parent's file without reopening its driver", async () => {
+  const parentCapture = testCapture({
+    sessionId: "restored-parent",
+    systemBytes: "RESTORED PARENT BYTES",
+    toolOrder: ["read"],
+  });
+  const parentSession = createSessionFixture(undefined, {
+    id: "restored-parent",
+    extraLines: [forkCaptureLine(parentCapture)],
+  });
+  const created: DriverOptions[] = [];
   const { manager } = fixture({
     createDriver: async (options) => {
-      if (options.path === "/root/worker") {
-        if (++parentAttempts === 1)
-          return new Promise<AgentDriver>(
-            (_resolve, reject) => (rejectParentOpen = reject),
-          );
-        return parent.driver;
-      }
-      childInherited.push(structuredClone(options.inherited));
-      return child.driver;
+      created.push(options);
+      return gated().driver;
     },
   });
   manager.restore([
-    saved("/root/worker", { sessionFile: "/tmp/saved-parent.jsonl" }),
+    saved("/root/worker", {
+      state: "completed",
+      sessionFile: parentSession.file,
+    }),
   ]);
 
   await manager.spawn("/root", {
@@ -322,56 +340,16 @@ test("nested child reopens its parent first; a failed parent open is retried lat
     task: "nested",
     wait: false,
   });
-  rejectParentOpen(new Error("parent unavailable"));
-  assert.equal((await manager.wait("/root", "worker/child")).state, "failed");
-  assert.equal(childInherited.length, 0);
-
-  await manager.steer("/root", "worker", "resume parent");
   await tick();
-  parent.release();
-  await manager.wait("/root", "worker");
-  await manager.steer("/root", "worker/child", "resume child");
-  await tick();
-  assert.equal(parentAttempts, 2);
-  assert.deepEqual(childInherited, [parent.driver.snapshot()]);
-  child.release();
-  assert.equal(
-    (await manager.wait("/root", "worker/child")).state,
-    "completed",
-  );
-  await manager.shutdown();
-});
-
-test("restored nested child opens parent first but keeps its saved inherited snapshot", async () => {
-  const order: string[] = [];
-  const childInherited: AgentMessage[][] = [];
-  const savedChildSnapshot = [user("saved child snapshot")];
-  const child = gated();
-  const { manager } = fixture({
-    createDriver: async (options) => {
-      order.push(options.path);
-      if (options.path === "/root/parent")
-        return gated({
-          prompt: async () => {},
-          snapshot: () => [user("live parent")],
-        }).driver;
-      childInherited.push(structuredClone(options.inherited));
-      return child.driver;
-    },
+  // No parent driver open: the fork source is the file's own fork_capture entry.
+  assert.equal(created.length, 1);
+  assert.deepEqual(created[0]!.fork, {
+    captured: parentCapture,
+    parentSessionFile: parentSession.file,
+    // The saved view never recorded a leaf, so the copy keeps the file's last
+    // entry (an explicit null would mean "before the first entry").
+    parentLeafId: undefined,
   });
-  manager.restore([
-    saved("/root/parent", { sessionFile: "/tmp/saved-parent.jsonl" }),
-    saved("/root/parent/child", {}, { inherited: savedChildSnapshot }),
-  ]);
-  await manager.steer("/root", "parent/child", "resume child");
-  await tick();
-  assert.deepEqual(order, ["/root/parent", "/root/parent/child"]);
-  assert.deepEqual(childInherited, [savedChildSnapshot]);
-  child.release();
-  assert.equal(
-    (await manager.wait("/root", "parent/child")).state,
-    "completed",
-  );
   await manager.shutdown();
 });
 
@@ -454,11 +432,13 @@ test("stop cascades but retains sessions, and children cannot wait on ancestors"
 
 test("a user stop never records the abort rejection as an error", async () => {
   let rejectPrompt: ((error: Error) => void) | undefined;
+  const env = forkEnvironment(undefined);
   const manager = new ThreadManager({
-    rootSnapshot: () => [user("root context")],
     getType: (name) => ({ ...workerType, name }),
     toolsFor: () => [],
+    ...env.managerOptions,
     createDriver: async () => ({
+      ...fakeForkSource(env.session, env.captured),
       // The real runtime rejects prompt() after abort; the gated fixture resolves,
       // which is why this needs its own driver.
       prompt: () =>
@@ -612,15 +592,20 @@ test("save/restore retains definition snapshot and reopens JSONL on resume", asy
     task: "nested",
     wait: false,
   });
+  // A fork without a session file is not restorable and is omitted; once the
+  // driver reports one, the marker persists.
+  const premature = second.manager.saved();
+  assert.equal(
+    premature.some((thread) => thread.view.path === "/root/worker/child"),
+    false,
+  );
+  await tick();
   const pending = second.manager.saved();
   const pendingChild = pending.find(
     (thread) => thread.view.path === "/root/worker/child",
   );
   assert.ok(pendingChild);
-  assert.equal(
-    Object.prototype.hasOwnProperty.call(pendingChild, "inherited"),
-    false,
-  );
+  assert.equal(pendingChild.fork, true);
   await second.manager.shutdown();
 
   const third = fixture();
@@ -637,13 +622,13 @@ test("save/restore retains definition snapshot and reopens JSONL on resume", asy
     JSON.stringify(third.drivers.get("/root/worker")!.messages),
     /child progress/,
   );
-  const inspected = JSON.parse(
-    await third.manager.transcript("/root", "worker/child"),
-  );
-  assert.deepEqual(inspected, third.drivers.get("/root/worker")!.messages);
-  assert.deepEqual(
-    third.drivers.get("/root/worker/child")!.options.inherited,
-    inspected,
+  await third.manager.transcript("/root", "worker/child");
+  const restoredChild = third.drivers.get("/root/worker/child")!;
+  assert.equal(restoredChild.options.sessionFile, pendingChild.view.sessionFile);
+  assert.ok(restoredChild.options.fork, "restored fork replays its capture");
+  assert.equal(
+    restoredChild.options.fork.parentSessionFile,
+    pendingChild.view.sessionFile,
   );
   await third.manager.steer("/root", "worker", "resume");
   await tick();
@@ -653,10 +638,7 @@ test("save/restore retains definition snapshot and reopens JSONL on resume", asy
   );
   await third.manager.steer("/root", "worker/child", "resume child");
   await tick();
-  assert.deepEqual(
-    third.drivers.get("/root/worker/child")!.options.inherited,
-    inspected,
-  );
+  assert.ok(third.drivers.get("/root/worker/child")!.options.fork);
   third.drivers.get("/root/worker/child")!.finish();
   await third.manager.wait("/root", "worker/child");
   third.drivers.get("/root/worker")!.finish();
@@ -886,14 +868,18 @@ test("scoped observation attaches while starting, persists no deltas, and dispos
     },
     dispose: () => channel.dispose(),
   });
+  const env = forkEnvironment(undefined);
   const manager = new ThreadManager({
-    rootSnapshot: () => messages,
     getType: () => workerType,
     toolsFor: () => [],
     onEvent: (event) => events.push(event),
-    createDriver: () => {
+    ...env.managerOptions,
+    createDriver: async () => {
       created++;
-      return new Promise((resolve) => (open = resolve));
+      return {
+        ...fakeForkSource(env.session, env.captured),
+        ...(await new Promise<AgentDriver>((resolve) => (open = resolve))),
+      };
     },
   });
   await manager.spawn("/root", {
@@ -969,7 +955,7 @@ test("scoped observation attaches while starting, persists no deltas, and dispos
   await manager.shutdown();
   assert.equal(detached, 2, "shutdown detaches before disposing the driver");
   const count = updates.length;
-  channel.accept({ type: "agent_settled" });
+  channel.accept({ type: "agent_settled", aborted: false });
   assert.equal(updates.length, count);
   await assert.rejects(
     manager.scope("/root").observeTranscript!("child", () => {}),

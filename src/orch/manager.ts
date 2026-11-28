@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto";
-import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type {
   AgentDriver,
   AgentSpec,
   DriverOptions,
+  ForkDescriptor,
   ManagerOptions,
   SavedThread,
   SavedThreadView,
@@ -15,12 +15,17 @@ import type {
   TranscriptSnapshot,
 } from "../types.ts";
 import { immutableTranscriptValue } from "./transcript.ts";
+import { canonicalPath, isDescendant, parentPath } from "./paths.ts";
 import {
-  canonicalPath,
-  inheritContext,
-  isDescendant,
-  parentPath,
-} from "./paths.ts";
+  entryToCaptured,
+  readForkCaptureFromFile,
+  type CapturedRequest,
+  type ModelIdentityRef,
+} from "./capture.ts";
+import { assertForkEligible } from "./eligibility.ts";
+import { buildForkTail } from "./fork-prompt.ts";
+import { canSpawnAndWait } from "../agents/specs.ts";
+import { modelIdentity } from "../prefs/models.ts";
 import {
   DEFAULT_MANAGER_SETTINGS,
   type ManagerSettings,
@@ -29,9 +34,10 @@ import {
 interface Record {
   view: ThreadView;
   definition: AgentSpec;
-  inherited: AgentMessage[];
-  contextReady?: Promise<void>;
-  contextPending?: boolean;
+  /** True-fork descriptor; present on every relative-path (fork) spawn. */
+  fork?: ForkDescriptor;
+  /** Restored fork whose capture entry is gone; no driver may ever be built. */
+  unresumable?: boolean;
   startup: AbortController;
   driver?: AgentDriver;
   initializing?: Promise<AgentDriver>;
@@ -94,6 +100,24 @@ function normalizeSavedSpec(
   };
 }
 
+/**
+ * Rebuild a captured request from the `fork_capture` entry a session file
+ * carries for itself. The session id comes from the file header, so a rebuilt
+ * capture is bound to the session that owns the file. Missing files, missing
+ * entries and unreadable headers all yield `undefined`: the caller turns that
+ * into a no-capture refusal with a message, never into a partial fork.
+ */
+function captureFromSessionFile(
+  file: string | undefined,
+): CapturedRequest | undefined {
+  if (!file) return undefined;
+  // One scan yields both the entry and the header id the rebuilt capture
+  // binds to; re-opening the file through SessionManager would parse it again.
+  const read = readForkCaptureFromFile(file);
+  if (!read?.sessionId) return undefined;
+  return entryToCaptured(read.entry, read.sessionId);
+}
+
 const active = (view: Pick<ThreadView, "state">) =>
   view.state === "starting" || view.state === "running";
 export const MIN_SPAWN_TIMEOUT_MS = 30_000;
@@ -133,7 +157,7 @@ function abortable<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
   });
 }
 
-/** Runtime-neutral thread ownership, context inheritance, lifecycle and durable registry. */
+/** Runtime-neutral thread ownership, true-fork wiring, lifecycle and durable registry. */
 export class ThreadManager {
   private records = new Map<string, Record>();
   private disposed = false;
@@ -250,8 +274,12 @@ export class ThreadManager {
     return view.output ?? "";
   }
   saved(): SavedThread[] {
-    return [...this.records.values()].map((record) => {
+    return [...this.records.values()].flatMap((record) => {
       const current = this.view(record);
+      // A fork whose driver has not written its session file yet (spawned but
+      // not started) has nothing restorable: saving it would persist a record
+      // that cannot be rebuilt on reload.
+      if (record.fork && !current.sessionFile) return [];
       // Explicit durable schema: adding UI fields must not silently change session storage.
       const view: SavedThreadView = {
         path: current.path,
@@ -284,13 +312,16 @@ export class ThreadManager {
       if (sessionLeafId !== undefined) view.sessionLeafId = sessionLeafId;
       if (active(view))
         view.status = view.state === "running" ? "Working" : "Starting";
-      return {
-        view,
-        definition: structuredClone(record.definition),
-        ...(!view.sessionFile && !record.contextPending
-          ? { inherited: structuredClone(record.inherited) }
-          : {}),
-      };
+      return [
+        {
+          view,
+          definition: structuredClone(record.definition),
+          // unresumable threads keep the marker so the next reload re-runs the
+          // capture rebuild and re-marks them failed instead of silently
+          // restoring as a legacy pin thread.
+          ...(record.fork || record.unresumable ? { fork: true as const } : {}),
+        },
+      ];
     });
   }
   restore(saved: SavedThread[]): void {
@@ -328,6 +359,29 @@ export class ThreadManager {
       delete view.startedAt;
       if (view.parent !== parentPath(path))
         throw new Error(`Invalid saved parent for ${path}`);
+      // A `fork: true` marker means the capture lives in the child's own
+      // session file. A thread whose capture is gone cannot resume, but one
+      // unbuildable record must not fail the whole restore batch.
+      let fork: ForkDescriptor | undefined;
+      if (item.fork === true) {
+        const sessionFile = view.sessionFile;
+        const captured = captureFromSessionFile(sessionFile);
+        if (captured && sessionFile) {
+          fork = {
+            captured,
+            parentSessionFile: sessionFile,
+            // No parent forkFrom happens for a restored thread: the driver opens
+            // this file at sessionLeafId, so neither field steers construction.
+            // Only `captured` matters (identity, system bytes, tool order).
+            parentLeafId: null,
+          };
+        } else {
+          view.state = "failed";
+          view.error =
+            "fork capture missing from session file; thread cannot be resumed";
+          view.status = view.error;
+        }
+      }
       if (active(view)) {
         view.state = "paused";
         view.status = "Interrupted by reload; send input to resume";
@@ -342,12 +396,10 @@ export class ThreadManager {
             return undefined;
           }
         }),
-        inherited: structuredClone(item.inherited ?? []),
-        // A reservation saved before its lexical parent opened has no snapshot yet.
-        contextPending:
-          !view.sessionFile &&
-          item.inherited === undefined &&
-          view.parent !== null,
+        ...(fork ? { fork } : {}),
+        // A failed-capture fork restore must not silently become a legacy
+        // pin thread through steer/ensureDriver; there is no fallback.
+        ...(!fork && item.fork === true ? { unresumable: true } : {}),
         startup: new AbortController(),
         ...(Object.prototype.hasOwnProperty.call(savedView, "sessionLeafId")
           ? { sessionLeafId }
@@ -427,19 +479,47 @@ export class ThreadManager {
       args.type,
     );
     const type = structuredClone(spawnable);
-    // Stamp the role pin at spawn so an async spawn reports its real model
-    // immediately; later usage events stay authoritative.
-    const routing = this.options.roleModel?.(type.role);
     const parentRecord =
       parent && parent !== "/root" ? this.record(parent) : undefined;
     this.assertStartableAncestors(path);
-    // Reservation is synchronous: subtree cancellation sees children even during lazy parent reopen.
-    const inherited =
-      parent === "/root"
-        ? inheritContext(this.options.rootSnapshot())
-        : parentRecord?.driver
-          ? inheritContext(parentRecord.driver.snapshot())
-          : [];
+    // Every relative-path spawn is a true fork of its lexical parent. An
+    // ineligible fork throws here, before any thread state exists, so a
+    // refused spawn leaves no partial reservation behind.
+    const fork =
+      parent === null ? undefined : this.forkDescriptor(parentRecord);
+    // Fresh roots keep the role pin at spawn so an async spawn reports its real
+    // model immediately (later usage events stay authoritative). Forks run on
+    // the captured parent identity instead, so the view must report that.
+    const routing = fork ? undefined : this.options.roleModel?.(type.role);
+    const selection: Pick<ThreadView, "model" | "thinkingLevel"> = fork
+      ? {
+          model: modelIdentity({
+            provider: fork.captured.modelIdentity.provider,
+            id: fork.captured.modelIdentity.model,
+          }),
+          thinkingLevel: fork.captured.thinkingLevel,
+        }
+      : routing
+        ? { model: routing.model, thinkingLevel: routing.thinkingLevel }
+        : {};
+    // A fork's first prompt is the identity tail: system/tools already replay
+    // the captured parent bytes, so identity, role contract and task travel as
+    // one user message. Fresh roots keep the plain task text. Built before the
+    // reservation so a tail failure cannot strand a half-started record.
+    const forkTail =
+      fork === undefined || parent === null
+        ? undefined
+        : buildForkTail({
+            path,
+            parentPath: parent,
+            spec: type,
+            // Declared tools mirror the parent byte-for-byte; the driver narrows
+            // EXECUTION to this allowlist. Only the spawn naming protocol needs
+            // the executable set, and spec.tools is where those verbs live.
+            allowedTools: type.tools,
+            hasSpawnProtocol: canSpawnAndWait((name) => type.tools.includes(name)),
+            task: args.task,
+          });
     const now = Date.now();
     const record: Record = {
       view: {
@@ -454,9 +534,7 @@ export class ThreadManager {
         ...(args.description !== undefined
           ? { description: args.description }
           : {}),
-        ...(routing
-          ? { model: routing.model, thinkingLevel: routing.thinkingLevel }
-          : {}),
+        ...selection,
         status: "Starting",
         createdAt: now,
         costId: randomUUID(),
@@ -466,16 +544,14 @@ export class ThreadManager {
         outputTokens: 0,
       },
       definition: type,
-      inherited,
-      contextPending: !!(parentRecord && !parentRecord.driver),
+      ...(fork ? { fork } : {}),
       startup: new AbortController(),
       pauseRequested: false,
       stopRequested: false,
     };
     this.records.set(path, record);
-    if (record.contextPending) this.prepareInheritedContext(record);
     record.async = args.wait === false;
-    this.start(record, args.task);
+    this.start(record, forkTail ?? args.task);
     if (args.timeoutMs !== undefined) this.armTimeout(record, args.timeoutMs);
     // Fired before a blocking wait so callers can subscribe to the transcript
     // while their spawn call is still in flight.
@@ -785,8 +861,6 @@ export class ThreadManager {
     });
     record.run = Promise.resolve().then(async () => {
       try {
-        const contextReady = this.prepareInheritedContext(record);
-        if (contextReady) await abortable(contextReady, record.startup.signal);
         record.startup.signal.throwIfAborted();
         const driver = await this.ensureDriver(record);
         if (record.stopRequested || this.disposed) {
@@ -840,6 +914,10 @@ export class ThreadManager {
   }
   private ensureDriver(record: Record, readOnly = false): Promise<AgentDriver> {
     this.assertLive();
+    if (record.unresumable)
+      throw new Error(
+        `Thread ${record.view.path} cannot be resumed: its fork capture is missing from the session file`,
+      );
     if (record.driver) return Promise.resolve(record.driver);
     if (!record.initializing) {
       const signal =
@@ -849,23 +927,16 @@ export class ThreadManager {
       let diagnosticDriver: AgentDriver | undefined;
       const creation = Promise.resolve()
         .then(async () => {
-          // Inspection and delivery can initialize a reserved child before start().
-          const contextReady = this.prepareInheritedContext(record, readOnly);
-          if (contextReady) await abortable(contextReady, signal);
-          if (
-            !record.view.sessionFile &&
-            record.view.parent &&
-            record.view.parent !== "/root"
-          ) {
-            const parentRecord = this.record(record.view.parent);
-            if (!parentRecord.driver)
-              await this.ensureDriver(parentRecord, readOnly);
-          }
-          const parentSessionFile = this.lexicalParentSessionFile(record);
+          // Inspection and delivery can initialize a reserved child before
+          // start(). A fork reads the parent FILE, so no parent driver is ever
+          // needed here; a restored fork thread already has its sessionFile.
+          const parentSessionFile = record.fork
+            ? undefined
+            : this.lexicalParentSessionFile(record);
           const options: DriverOptions = {
             path: record.view.path,
             type: record.definition,
-            inherited: record.inherited,
+            ...(record.fork ? { fork: record.fork } : {}),
             tools: this.options.toolsFor(record.view.path),
             parentPath: record.view.parent,
             sessionFile: record.view.sessionFile,
@@ -984,10 +1055,10 @@ export class ThreadManager {
       generation: record.driverGeneration ?? 0,
       messages:
         source?.messages ??
-        immutableTranscriptValue(record.driver?.snapshot() ?? record.inherited),
+        immutableTranscriptValue(record.driver?.snapshot() ?? []),
       assistant: source?.assistant ?? null,
       tools: source?.tools ?? Object.freeze([]),
-      inheritedCount: source?.inheritedCount ?? record.inherited.length,
+      inheritedCount: source?.inheritedCount ?? 0,
       thread: immutableTranscriptValue(this.view(record)),
       ...(record.observationError || source?.error
         ? { error: record.observationError ?? source?.error }
@@ -1163,33 +1234,67 @@ export class ThreadManager {
       (record.view.elapsedMs ?? 0) + Math.max(0, Date.now() - startedAt);
     delete record.view.startedAt;
   }
-  private prepareInheritedContext(
-    record: Record,
-    readOnly = false,
-  ): Promise<void> | undefined {
-    if (!record.contextPending) return record.contextReady;
-    if (record.contextReady) return record.contextReady;
-    if (!record.view.parent || record.view.parent === "/root") {
-      record.inherited = inheritContext(this.options.rootSnapshot());
-      record.contextPending = false;
-      return undefined;
+  /**
+   * Resolve the true-fork inputs of a relative-path spawn and fail fast when
+   * the fork cannot reproduce the parent's request bytes. There is no
+   * non-fork fallback: an ineligible fork throws `ForkIneligibleError` out of
+   * `spawn()` so the refusing tool call reports the reason and the way out.
+   */
+  private forkDescriptor(parentRecord: Record | undefined): ForkDescriptor {
+    const resolveModel = (identity: ModelIdentityRef) =>
+      this.options.resolveForkModel?.(identity);
+    let captured: CapturedRequest | undefined;
+    let parentFile: string | undefined;
+    let parentLeafId: string | null | undefined;
+    let parentModelIdentity: ModelIdentityRef | undefined;
+    let unparsedApi: string | undefined;
+    // Only the main conversation is cross-checked against a live branch: its
+    // capture outlives `/tree`, while a child slot is per-driver.
+    let parentBranchIds: ReadonlySet<string> | undefined;
+    if (!parentRecord) {
+      // The main conversation cannot hand over a driver: its capture and file
+      // come from the root adapter, which alone can vouch for the live session.
+      const inputs = this.options.rootForkInputs?.();
+      captured = inputs?.captured;
+      parentFile = inputs?.sessionFile;
+      parentLeafId = inputs?.leafId;
+      parentModelIdentity = inputs?.modelIdentity;
+      parentBranchIds = inputs?.branchIds;
+      unparsedApi = inputs?.unparsedApi;
+    } else {
+      const driver = parentRecord.driver;
+      if (driver) {
+        // A live slot is the capture of the last request this driver sent.
+        parentFile = driver.sessionFile;
+        parentLeafId = driver.sessionLeafId;
+        captured =
+          driver.getForkCapture?.() ?? captureFromSessionFile(parentFile);
+      } else {
+        // A restored parent has no live capture: the `fork_capture` entry in
+        // its own session file is the boundary of record, and the child still
+        // forks from that FILE (no parent driver is required).
+        parentFile = parentRecord.view.sessionFile;
+        parentLeafId = parentRecord.sessionLeafId;
+        captured = captureFromSessionFile(parentFile);
+      }
+      parentModelIdentity = captured?.modelIdentity;
     }
-    const parentRecord = this.record(record.view.parent);
-    let ready!: Promise<void>;
-    ready = this.ensureDriver(parentRecord, readOnly)
-      .then((driver) => {
-        record.inherited = inheritContext(driver.snapshot());
-        record.contextPending = false;
-        if (record.contextReady === ready) record.contextReady = undefined;
-        this.touch(record);
-      })
-      .catch((error) => {
-        if (record.contextReady === ready) record.contextReady = undefined;
-        throw error;
-      });
-    record.contextReady = ready;
-    void ready.catch(() => {});
-    return ready;
+    assertForkEligible({
+      capture: captured,
+      ...(parentBranchIds !== undefined ? { parentBranchIds } : {}),
+      ...(unparsedApi !== undefined ? { unparsedApi } : {}),
+      parentModelIdentity,
+      parentFile,
+      parentLeafId,
+      resolveModel,
+    });
+    // Eligibility guarantees both; keep the narrowing explicit rather than
+    // asserting, so a future rule change fails loudly instead of forking.
+    if (!captured)
+      throw new Error("Fork eligibility passed without a captured request");
+    if (!parentFile)
+      throw new Error("Fork eligibility passed without a parent session file");
+    return { captured, parentSessionFile: parentFile, parentLeafId };
   }
   private sessionLeafId(record: Record): string | null | undefined {
     const leaf = record.driver?.sessionLeafId;

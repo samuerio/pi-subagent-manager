@@ -9,16 +9,19 @@ import { ThreadManager } from "../src/orch/manager.ts";
 import { DEFAULT_MANAGER_SETTINGS } from "../src/prefs/settings.ts";
 import type { ManagerOptions } from "../src/types.ts";
 import { registry, withOfflineHarness } from "./helpers/integrationHarness.ts";
+import { fakeForkSource, forkEnvironment } from "./helpers/fork.ts";
 
 const tick = () => new Promise<void>((resolve) => setImmediate(resolve));
 function fixture(t: TestContext, options: Partial<ManagerOptions> = {}) {
   const running = new Map<string, () => void>();
+  const env = forkEnvironment(t);
   const manager = new ThreadManager({
-    rootSnapshot: () => [],
     getType: (name) =>
       testSpec(name, { description: "Test coordinator", systemPrompt: "Coordinate" }),
     toolsFor: () => [],
+    ...env.managerOptions,
     createDriver: async ({ path }) => ({
+      ...fakeForkSource(env.session, env.captured),
       prompt: async () => {
         await new Promise<void>((resolve) => running.set(path, resolve));
       },
@@ -52,6 +55,8 @@ test("level limits apply equally to normal and independent roots", async (t) => 
       for (let level = 0; level < allowed; level++) {
         const child = level === 0 ? top : `l${level + 2}`;
         await spawn(parent, child);
+        // The child driver (and its capture) must exist before a nested fork.
+        await tick();
         parent = level === 0 ? top : `${parent}/${child}`;
       }
       await assert.rejects(spawn(parent, "deep"), /depth limit/);

@@ -153,11 +153,9 @@ export class AgentNavigationEditor extends CustomEditor {
 
   override handleInput(data: string): void {
     const outer = this.dispatchDepth === 0;
-    const direction = this.ordinaryArrow(data, "left")
-      ? "left"
-      : this.ordinaryArrow(data, "right")
-        ? "right"
-        : undefined;
+    let direction: "left" | "right" | undefined;
+    if (this.ordinaryArrow(data, "left")) direction = "left";
+    else if (this.ordinaryArrow(data, "right")) direction = "right";
     if (outer && (!direction || (this.pending && this.pending !== direction)))
       this.inputEpoch++;
     const previousPaste = this.pastePending;
@@ -246,22 +244,25 @@ export class AgentNavigationEditor extends CustomEditor {
     // Left walks one step toward the tree: minimal → full first, then full → tree.
     // Right walks one step toward minimal. The decision is rechecked in the microtask.
     const action = (): "expand" | "tree" | "collapse" | undefined => {
-      if (direction === "right")
-        return this.navigation.collapseWidget &&
-          (this.navigation.canCollapse?.() ?? false)
-          ? "collapse"
-          : undefined;
-      if (
-        this.navigation.expandWidget &&
-        (this.navigation.canExpand?.() ?? false)
-      )
-        return "expand";
+      if (direction === "right") {
+        const canCollapse =
+          this.navigation.collapseWidget && (this.navigation.canCollapse?.() ?? false);
+        return canCollapse ? "collapse" : undefined;
+      }
+      if (this.navigation.expandWidget && (this.navigation.canExpand?.() ?? false)) return "expand";
       return this.navigation.canOpen() ? "tree" : undefined;
     };
     const chosen = action();
     if (this.pending || !chosen) return;
     this.pending = direction;
     const epoch = this.inputEpoch;
+    // Invoke the transition without an extra Promise.then: the decision must not
+    // outlive the checked microtask below.
+    const start = (): void | Promise<void> => {
+      if (chosen === "tree") return this.navigation.openTree();
+      if (chosen === "expand") return this.navigation.expandWidget!();
+      return this.navigation.collapseWidget!();
+    };
     queueMicrotask(() => {
       const after = this.getCursor();
       if (
@@ -281,13 +282,7 @@ export class AgentNavigationEditor extends CustomEditor {
       try {
         // Call within the checked microtask: an extra Promise.then would leave
         // a gap in which root ownership could change after validation.
-        void Promise.resolve(
-          chosen === "tree"
-            ? this.navigation.openTree()
-            : chosen === "expand"
-              ? this.navigation.expandWidget!()
-              : this.navigation.collapseWidget!(),
-        )
+        void Promise.resolve(start())
           .catch((error: unknown) => this.navigation.onError?.(error))
           .finally(() => {
             this.pending = undefined;

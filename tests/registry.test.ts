@@ -112,6 +112,9 @@ test("removals, reordering, another root session and reset write the whole regis
     entries.map((entry) => entry.customType),
     Array(5).fill(REGISTRY_ENTRY),
   );
+  // The fork capture lives in the child's own session file; a registry entry that
+  // carried it would grow the root file linearly with every fork.
+  assert.doesNotMatch(JSON.stringify(entries), /systemBytes|toolOrder|fork-capture/);
   assert.deepEqual(readRegistry(branch), {
     version: 1,
     rootSessionId: "forked-session",
@@ -121,7 +124,7 @@ test("removals, reordering, another root session and reset write the whole regis
 
 test("every branch point replays the registry written at that point", () => {
   const { branch, writer } = recordingWriter();
-  const a = thread("a", "a1", { inherited: [] });
+  const a = thread("a", "a1", { fork: true });
   const steps: SavedThread[][] = [
     [a],
     [withView(a, { sessionLeafId: "a2", costUsd: 0.25 })],

@@ -76,7 +76,10 @@ test("root extension/MCP tools and child-local codemode honor the spec allowlist
     const script = `
 const names = ALL_TOOLS.map(t => t.name);
 if (names.includes("hidden_secret")) throw new Error("hidden tool leaked");
-if (names.includes("mcp__test__blocked")) throw new Error("unlisted tool leaked");
+// Declarations mirror the parent byte-for-byte; execution is narrowed to the spec allowlist.
+let blockedRefused = false;
+try { await tools.mcp__test__blocked({}); } catch (e) { blockedRefused = String(e).includes("allowlist"); }
+if (!blockedRefused) throw new Error("unlisted tool executed");
 const echo = await tools.extension_echo({value: "child-value"});
 if (echo.value !== "child-value-prepared") throw new Error("structured result or argument preparation lost");
 const namespace = describeNamespace("mcp__test");
@@ -101,14 +104,19 @@ text("CHILD_TOOL_PARITY_OK");`;
       ],
       extensionFactories: [external, createCodemodeExtension(), createToolSearchExtension()],
       onRequest(request) {
-        if (!request.path) return request.pathCall === 1
-          ? reply("worker_spawn", { description: "Test spawn",  path: "probe", task: "Test", wait: true }) : reply();
+        if (!request.path) {
+          // Deferred MCP tools are declared only after a tool_search: capture
+          // them before the fork so the child's declared set mirrors the parent's.
+          if (request.pathCall === 1) return reply("tool_search", { query: "mcp__test" });
+          if (request.pathCall === 2)
+            return reply("worker_spawn", { description: "Test spawn", path: "probe", task: "Test", wait: true });
+          return reply();
+        }
         if (request.pathCall === 1) {
           assert.ok(request.toolNames.includes("codemode"));
           assert.ok(request.toolNames.includes("extension_echo"));
-          // An explicit allowlist entry is intent: the inherited tool becomes active.
+          // Declarations mirror the parent's captured set; execution is allowlisted.
           assert.ok(request.toolNames.includes("mcp__test__lookup"));
-          assert.ok(!request.toolNames.includes("mcp__test__blocked"), "unlisted tool stays out");
           assert.ok(!request.toolNames.includes("hidden_secret"));
           return reply("codemode", { code: script });
         }

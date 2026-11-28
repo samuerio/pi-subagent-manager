@@ -13,6 +13,11 @@ import {
   withOfflineHarness,
 } from "./helpers/integrationHarness.ts";
 import { testSpec } from "./helpers/spec.ts";
+import {
+  FORK_CAPTURE_TYPE,
+  captureToEntry,
+  type CapturedRequest,
+} from "../src/orch/capture.ts";
 
 const ROOT_MAILBOX_ENTRY = "pi-subagent:root-mailbox:v1";
 const answer = (text: string): AssistantMessage => ({
@@ -75,8 +80,11 @@ test(
       {
         specs: [offlineAgent],
         onRequest(request) {
+          // A true fork replays the parent's system and carries the spec role
+          // contract in the identity tail, so look at the messages.
           const isChild =
-            request.path === "/root/worker" && request.system.includes("ONLY OFFLINE CHILD");
+            request.path === "/root/worker" &&
+            request.messagesText.includes("ONLY OFFLINE CHILD");
           if (request.path !== null && !isChild) unexpectedCalls++;
           return isChild && request.pathCall === 1
             ? toolUse("pause-1", "agent_pause", { reason: "Need parent input" })
@@ -110,6 +118,11 @@ test(
         assert.equal(
           SessionManager.open(childFile).getHeader()?.parentSession,
           root.getSessionFile(),
+        );
+        assert.equal(
+          SessionManager.open(childFile).getHeader()?.id,
+          root.getSessionId(),
+          "a fork child claims the session id the cached bytes were sent under",
         );
         const listedChild = (await SessionManager.list(cwd, root.getSessionDir())).find(
           (entry) => entry.path === childFile,
@@ -250,8 +263,8 @@ test(
           });
           assert.deepEqual(paths, ["/root/busy"], "the settled thread is never rewritten");
         }
-        // Added with its inherited context, then again when its transcript replaces it.
-        assert.equal(wholeRecords, 2, "checkpoints write only changed view fields");
+        // One whole record for the reservation; later checkpoints are deltas.
+        assert.equal(wholeRecords, 1, "checkpoints write only changed view fields");
         await close(session);
         const last = root.getBranch().at(-1);
         assert.ok(last?.type === "custom");
@@ -327,6 +340,20 @@ test(
           }
           for (const content of markers.slice(1))
             manager.appendMessage({ role: "user", content, timestamp: Date.now() });
+          // A restored thread can parent a true fork only if its file carries
+          // the capture; legacy files without one are terminal.
+          const capture: CapturedRequest = {
+            sessionId: manager.getSessionId(),
+            systemBytes: JSON.stringify("OFFLINE PARENT"),
+            toolOrder: [],
+            modelIdentity: {
+              provider: "integration-test",
+              model: "offline",
+              api: "openai-completions",
+            },
+            thinkingLevel: "off",
+          };
+          manager.appendCustomEntry(FORK_CAPTURE_TYPE, captureToEntry(capture));
           return manager.getSessionFile()!;
         };
         const thread = (
@@ -416,7 +443,7 @@ test(
           [ROOT, TEAM, REVIEWER],
           [ROOT_LATER, SIBLING, CHECKER],
         );
-        await new Promise((resolve) => setImmediate(resolve));
+        await new Promise((resolve) => setTimeout(resolve, 100));
         assert.equal(requests.length, 1, "delivery into the parent transcript stays offline");
         await close(session);
 
@@ -439,8 +466,10 @@ test(
         assert.ok(JSON.stringify(mailboxEntries).includes(CHILD_OUTPUT));
 
         const childContext = SessionManager.open(spawned.sessionFile!).buildSessionContext();
-        assert.equal(childContext.model?.modelId, "offline", "routing comes from the mode pin");
-        assert.equal(childContext.thinkingLevel, "off", "thinking comes from the mode pin");
+        assert.equal(childContext.model?.modelId, "offline", "the driver's identity comes from the capture");
+        // The copied transcript keeps the parent file's own thinking-level change;
+        // the request identity above is what the fork runs on.
+        assert.equal(childContext.thinkingLevel, "high");
         assert.deepEqual(errors, []);
       },
     );
@@ -619,21 +648,23 @@ test("child extension diagnostics reach parent agent in headless mode without wa
       const root = SessionManager.create(cwd, path.join(directory, "parents"));
       const session = await open(root);
       assert.equal(topLevelHosted, false, "parent extension event bus has no child reporting sink");
+      // Child-local extensions belong to the fresh-root path; a true fork
+      // replays the parent's bytes and forces the extension selection off.
       const child = await tool<ThreadView>(session, "offline_spawn", {
         description: "Test spawn",
-        path: "worker",
+        path: "/probe",
         task: "work",
       });
       assert.deepEqual(child.diagnostics, [
         { level: "warning", source: "fixture", message: "Decision provider unavailable" },
       ]);
-      const status = await tool<ThreadView>(session, "agent_status", { path: "worker" });
+      const status = await tool<ThreadView>(session, "agent_status", { path: "/probe" });
       assert.deepEqual(status.diagnostics, child.diagnostics);
       const reports = rootNotifications(root).filter((m) =>
         JSON.stringify(m).includes("Untrusted extension-reported diagnostic data"),
       );
       assert.equal(reports.length, 1);
-      assert.match(JSON.stringify(reports[0]), /\/root\/worker/);
+      assert.match(JSON.stringify(reports[0]), /\/probe/);
       assert.equal(
         requests.filter((r) => r.path === null).length,
         0,
@@ -676,13 +707,13 @@ test("diagnostics survive stop and steer resume of the same real SDK driver", as
       };
       const first = await tool<ThreadView>(session, "offline_spawn", {
         description: "Test spawn",
-        path: "worker",
+        path: "/probe",
         task: "first",
       });
       assert.equal(first.diagnostics?.[0]?.message, "Run 1; hosted=true");
-      await tool(session, "agent_stop", { path: "worker" });
-      await tool(session, "agent_steer", { path: "worker", message: "resume" });
-      const resumed = await tool<ThreadView>(session, "agent_wait", { path: "worker" });
+      await tool(session, "agent_stop", { path: "/probe" });
+      await tool(session, "agent_steer", { path: "/probe", message: "resume" });
+      const resumed = await tool<ThreadView>(session, "agent_wait", { path: "/probe" });
       assert.deepEqual(
         resumed.diagnostics?.map((d) => d.message),
         ["Run 1; hosted=true", "Run 2; hosted=true"],
@@ -715,7 +746,7 @@ test("parent model receives hostile extension diagnostics only as labeled JSON d
       const session = await open(root);
       await tool(session, "offline_spawn", {
         description: "Test spawn",
-        path: "worker",
+        path: "/probe",
         task: "work",
       });
       const report = rootNotifications(root).find((m) =>
@@ -731,7 +762,7 @@ test("parent model receives hostile extension diagnostics only as labeled JSON d
       const payload = JSON.parse(content.slice(content.indexOf("\n") + 1));
       assert.equal(payload.message, message);
       assert.equal(payload.source, source);
-      assert.equal(payload.path, "/root/worker");
+      assert.equal(payload.path, "/probe");
       assert.ok(content.length < 7000, "JSON escaping remains bounded");
       assert.equal(requests.filter((r) => r.path === null).length, 0);
     },

@@ -12,6 +12,7 @@ import { agentTypeBadge, agentTypeLabel, renderAgentTree, renderThreads, updateW
 import { StatusDialog } from "../src/ui/status-ui.ts";
 import { LiveAgentView } from "../src/ui/live-agent-view.ts";
 import type { AgentSpec, ManagerOptions, ThreadService, ThreadView } from "../src/types.ts";
+import { fakeForkSource, forkEnvironment } from "./helpers/fork.ts";
 
 const icon = "\uf121";
 const astralIcon = "\u{f0821}";
@@ -43,9 +44,11 @@ const service = {
 } as unknown as ThreadService;
 
 function manager(options: Partial<ManagerOptions> = {}) {
-  return new ThreadManager({
-    rootSnapshot: () => [], getType: () => definition, toolsFor: () => [],
+  const env = forkEnvironment(undefined);
+  return new ThreadManager({ getType: () => definition, toolsFor: () => [],
+    ...env.managerOptions,
     createDriver: async () => ({
+      ...fakeForkSource(env.session, env.captured),
       prompt: async () => {}, steer: async () => {}, snapshot: () => [], output: () => "Done",
       abort: async () => {}, dispose() {}, sendUpdate() {},
     }),

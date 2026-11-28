@@ -54,7 +54,9 @@ function deferred<T>() {
   return { promise, resolve };
 }
 async function waitFor(predicate: () => boolean, description: string) {
-  const deadline = Date.now() + 5000;
+  // True-fork children copy the parent session file and start real SDK
+  // sessions, so three parallel starts need more than the old 5s window.
+  const deadline = Date.now() + 12000;
   while (!predicate()) {
     assert.ok(Date.now() < deadline, `Timed out: ${description}`);
     await new Promise<void>((resolve) => setImmediate(resolve));
@@ -310,7 +312,7 @@ for (const order of [
 ]) {
   test(
     `timed detached siblings finishing in order ${order.join(" → ")} trigger one continuation before reporting timers expire`,
-    { timeout: 15000 },
+    { timeout: 45000 },
     async () => {
       const children = Array.from({ length: 3 }, () => deferred<AssistantMessage>());
       let rootCalls = 0;

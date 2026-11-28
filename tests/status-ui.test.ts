@@ -78,11 +78,11 @@ function service(list: () => ThreadView[]): ThreadService {
   } as ThreadService;
 }
 
-function plain(lines: string[]): string {
+function plain(lines: readonly string[]): string {
   return lines.map((line) => stripTerminalSequences(line)).join("\n");
 }
 
-function selectedLine(lines: string[]): string {
+function selectedLine(lines: readonly string[]): string {
   return (
     plain(lines)
       .split("\n")
@@ -147,7 +147,7 @@ async function until<T>(read: () => T | undefined, label: string): Promise<T> {
   }
 }
 
-function treeTitle(lines: string[]) {
+function treeTitle(lines: readonly string[]) {
   const title = stripTerminalSequences(lines[0] ?? "");
   const match = title.match(/Agents tree\s+(\d+) agents?\s+(\d+)-(\d+)\/(\d+)/);
   assert.ok(match, title);
@@ -854,6 +854,7 @@ test("real alt-screen input cannot stack host search while navigation owns the o
     clearScreen() {},
     setTitle() {},
     setProgress() {},
+    setProgramStatus() {},
   };
   class Renderer extends TuiAltScreen {
     override showOverlay(component: Component, options?: OverlayOptions) {

@@ -19,6 +19,7 @@ import {
 } from "../src/prefs/settings.ts";
 import { subagentPrompt } from "../src/orch/prompt.ts";
 import { createDialogDriver } from "./helpers/dialogDriver.ts";
+import { createHookRegistry } from "./helpers/hooks.ts";
 
 async function withCommands(
   body: (fixture: {
@@ -46,7 +47,7 @@ async function withCommands(
     );
   }
   const sessionManager = SessionManager.inMemory(cwd);
-  const hooks = new Map<string, Function>();
+  const { hooks, on } = createHookRegistry();
   const renders: string[][] = [];
   const replies: (string | undefined)[] = [];
   const notifications: string[] = [];
@@ -90,7 +91,7 @@ async function withCommands(
       // /mode registers alongside /agents now; only agents feeds these tests.
       if (name === "agents") command = definition;
     },
-    on: (name: string, handler: Function) => hooks.set(name, handler),
+    on,
     appendEntry: (type: string, data: unknown) =>
       sessionManager.appendCustomEntry(type, data),
     sendMessage() {},
@@ -164,7 +165,6 @@ function seedThreads(ctx: ExtensionCommandContext, paths: string[]) {
           skills: [],
           role: "subagents",
         },
-        inherited: [],
       })),
     },
   );

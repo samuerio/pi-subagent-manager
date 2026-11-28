@@ -17,6 +17,7 @@ import type {
   ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
 import piSubagent from "../src/index.ts";
+import { createHookRegistry } from "./helpers/hooks.ts";
 
 /**
  * A held, live lock must not take the session down: session_start warns and
@@ -44,7 +45,7 @@ test("session_start survives a failing modes file and still attaches the session
     }),
   );
   const sessionManager = SessionManager.inMemory(cwd);
-  const hooks = new Map<string, Function>();
+  const { hooks, on } = createHookRegistry();
   const notifications: string[] = [];
   const warnings: string[] = [];
   const widgets: unknown[] = [];
@@ -59,7 +60,7 @@ test("session_start survives a failing modes file and still attaches the session
           return () => {};
         },
       },
-      on: (event: string, handler: Function) => hooks.set(event, handler),
+      on,
       registerTool() {},
       registerCommand() {},
       registerShortcut() {},

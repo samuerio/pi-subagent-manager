@@ -39,6 +39,10 @@ export type LoggedRequest = {
   system: string;
   messagesText: string;
   toolNames: string[];
+  /** The provider-visible system field, serialized as sent. */
+  wireSystem: string;
+  /** Tool names as the provider sees them (OAuth casing included). */
+  wireToolNames: string[];
 };
 export type OfflineHarness = {
   directory: string;
@@ -62,6 +66,27 @@ export const registry = (manager: SessionManager, fromId?: string) => {
   return saved;
 };
 
+const answerLike = (
+  model: { provider: string; id: string; api: string },
+  text: string,
+): AssistantMessage => ({
+  role: "assistant",
+  content: [{ type: "text", text }],
+  provider: model.provider,
+  model: model.id,
+  api: model.api,
+  stopReason: "stop",
+  timestamp: Date.now(),
+  usage: {
+    input: 1,
+    output: 1,
+    cacheRead: 0,
+    cacheWrite: 0,
+    totalTokens: 2,
+    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+  },
+});
+
 export async function withOfflineHarness(
   options: {
     /**
@@ -76,6 +101,10 @@ export async function withOfflineHarness(
     scopedModels?: string[];
     managerSettings?: Partial<ManagerSettings>;
     builtinTools?: boolean;
+    /** Provider API family. Anthropic drives the anthropic payload shape. */
+    api?: "openai-completions" | "anthropic-messages";
+    /** Simulate an OAuth token: anthropic renames builtins to Claude Code casing. */
+    oauth?: boolean;
     extensionFactories?: ExtensionFactory[];
   },
   body: (harness: OfflineHarness) => Promise<void>,
@@ -89,6 +118,12 @@ export async function withOfflineHarness(
   const errors: ExtensionError[] = [];
   const requests: LoggedRequest[] = [];
   const byPath = new Map<string, number>();
+  // The offline provider stands in for a real one, so it also stands in for the
+  // payload hook real providers call; true-fork capture depends on it. Direct
+  // tool invocations (no model turn) prime one real parent request so captured
+  // bytes and the parent session file both exist.
+  let captureSeen = false;
+  let priming = false;
   try {
     const cwd = path.join(directory, "workspace");
     await mkdir(cwd);
@@ -162,8 +197,9 @@ export async function withOfflineHarness(
       refreshOnCreate: false,
       allowModelNetwork: false,
     });
+    const api = options.api ?? "openai-completions";
     runtime.registerProvider("integration-test", {
-      api: "openai-completions",
+      api,
       baseUrl: "http://invalid.local",
       models: [
         {
@@ -185,35 +221,113 @@ export async function withOfflineHarness(
           maxTokens: 1000,
         },
       ],
-      streamSimple(model, context) {
-        const system = JSON.stringify(getCurrentSystemPrompt(context.messages));
+      streamSimple(model, context, streamOptions) {
+        const systemText = getCurrentSystemPrompt(context.messages);
+        const declaredTools = getCurrentTools(context.messages);
+        // pi-ai's Claude Code casing for OAuth tokens, mirrored so a capture
+        // sees the wire names a real anthropic request would carry.
+        const ccNames = new Map(
+          [
+            "Read", "Write", "Edit", "Bash", "Grep", "Glob", "AskUserQuestion",
+            "EnterPlanMode", "ExitPlanMode", "KillShell", "NotebookEdit", "Skill",
+            "Task", "TaskOutput", "TodoWrite", "WebFetch", "WebSearch",
+          ].map((name) => [name.toLowerCase(), name]),
+        );
+        const wireName = (name: string) =>
+          api === "anthropic-messages" && options.oauth
+            ? (ccNames.get(name.toLowerCase()) ?? name)
+            : name;
+        const conversation = context.messages.filter(
+          (message) => message.role !== "system",
+        );
+        const payload =
+          api === "anthropic-messages"
+            ? {
+                model: model.id,
+                max_tokens: 1000,
+                system: [
+                  ...(options.oauth
+                    ? [
+                        {
+                          type: "text",
+                          text: "You are Claude Code, Anthropic's official CLI for Claude.",
+                          cache_control: { type: "ephemeral" },
+                        },
+                      ]
+                    : []),
+                  {
+                    type: "text",
+                    text: systemText,
+                    cache_control: { type: "ephemeral" },
+                  },
+                ],
+                messages: conversation,
+                tools: declaredTools.map((tool) => ({
+                  name: wireName(tool.name),
+                  description: tool.description,
+                  input_schema: tool.parameters,
+                })),
+              }
+            : {
+                messages: [
+                  { role: "system", content: systemText },
+                  ...conversation,
+                ],
+                tools: declaredTools.map((tool) => ({
+                  type: "function",
+                  function: {
+                    name: tool.name,
+                    description: tool.description,
+                    parameters: tool.parameters,
+                  },
+                })),
+              };
+        const payloadHook = streamOptions?.onPayload?.(payload, model);
+        const system = JSON.stringify(systemText);
+        const messagesText = JSON.stringify(context.messages);
+        // Fresh roots carry their path in the system prompt; true forks replay
+        // the parent's system bytes and carry the identity tail in a user
+        // message. Nested forks copy their parent's tail, so take the last one.
+        const searchable = `${system}\n${messagesText}`;
+        const lastMatch = (pattern: RegExp) =>
+          [...searchable.matchAll(pattern)].at(-1)?.[1];
         const pathKey =
-          system.match(
-            /Your thread path is (\/root(?:\/[A-Za-z0-9_-]+)*)\./,
-          )?.[1] ?? system;
+          lastMatch(
+            /Your thread path is (\/[A-Za-z0-9_-]+(?:\/[A-Za-z0-9_-]+)*)/g,
+          ) ?? system;
         const request: LoggedRequest = {
           call: requests.length + 1,
           pathCall: (byPath.get(pathKey) ?? 0) + 1,
           provider: model.provider,
           modelId: model.id,
           path:
-            typeof pathKey === "string" && pathKey.startsWith("/root")
+            typeof pathKey === "string" && pathKey.startsWith("/")
               ? pathKey
               : null,
           lexicalParent:
-            system.match(
-              /Your lexical parent is (\/root(?:\/[A-Za-z0-9_-]+)*);/,
-            )?.[1] ?? null,
+            lastMatch(/your lexical parent is (\/root(?:\/[A-Za-z0-9_-]+)*)/gi) ??
+            null,
           system,
-          messagesText: JSON.stringify(context.messages),
+          messagesText,
           toolNames: getCurrentTools(context.messages).map((tool) => tool.name),
+          wireSystem: JSON.stringify((payload as { system?: unknown }).system ?? null),
+          wireToolNames: declaredTools.map((tool) => wireName(tool.name)),
         };
-        byPath.set(pathKey, request.pathCall);
-        requests.push(request);
-        const reply = options.onRequest(request);
+        const isPrime = priming;
+        if (!isPrime) {
+          byPath.set(pathKey, request.pathCall);
+          requests.push(request);
+        }
+        const reply = isPrime
+          ? {
+              ...answerLike(model, "Parent context acknowledged"),
+            }
+          : options.onRequest(request);
         const stream = createAssistantMessageEventStream();
         void Promise.resolve()
           .then(async () => {
+            await payloadHook;
+            if (!isPrime) captureSeen = true;
             const message = await reply;
             stream.push({ type: "start", partial: message });
             stream.push({
@@ -271,6 +385,7 @@ export async function withOfflineHarness(
     });
 
     const open = async (manager: SessionManager) => {
+      captureSeen = false;
       const settingsManager = SettingsManager.inMemory({
         compaction: { enabled: false },
         retry: { enabled: false },
@@ -337,6 +452,14 @@ export async function withOfflineHarness(
       onUpdate?: (partial: unknown) => void,
       signal?: AbortSignal,
     ): Promise<T> => {
+      if (name.endsWith("_spawn") && !captureSeen) {
+        priming = true;
+        try {
+          await session.prompt("Inherited parent context for the fork");
+        } finally {
+          priming = false;
+        }
+      }
       const definition = session.getToolDefinition(name);
       assert.ok(definition, `${name} registered by extension`);
       const id = `integration-${name}`;

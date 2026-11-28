@@ -44,7 +44,7 @@ const DOWN = "\x1b[B";
 const CTRL_S = "\x13";
 const ESC = "\x1b";
 
-function bounded(lines: string[], width: number, rows: number, limit = dialogHeight(host(rows))) {
+function bounded(lines: readonly string[], width: number, rows: number, limit = dialogHeight(host(rows))) {
   assert.ok(lines.length <= limit, `${width}x${rows} too tall`);
   assert.ok(
     lines.every((line) => visibleWidth(line) <= width),
@@ -209,7 +209,7 @@ test("menu and input help preserve explicit newlines while sanitizing and wrappi
     [{ id: "field", label: "Field", help }],
     () => {},
   );
-  const check = (lines: string[]) => {
+  const check = (lines: readonly string[]) => {
     bounded(lines, 60, 24);
     const plain = lines.map(stripTerminalSequences).map((line) => line.slice(1, -1).trim());
     for (const text of ["First option", "Second option", "Third  option"])
@@ -285,11 +285,11 @@ const END = "\x1b[F";
 const CTRL_D = "\x04";
 const CTRL_U = "\x15";
 /** Frame = top border, body rows, separator, footer, bottom border. */
-const frameBody = (lines: string[]) => lines.slice(1, -3);
+const frameBody = (lines: readonly string[]) => lines.slice(1, -3);
 /** Body cells only, with border columns and styling removed. */
-const body = (lines: string[]) =>
+const body = (lines: readonly string[]) =>
   frameBody(lines).map((line) => stripTerminalSequences(line).slice(1, -1).trim());
-const footerOf = (lines: string[]) =>
+const footerOf = (lines: readonly string[]) =>
   stripTerminalSequences(lines.at(-2) ?? "")
     .replace(/^│\s*/, "")
     .replace(/\s*│$/, "");
@@ -395,7 +395,7 @@ test("text view keeps every line, sanitizes escapes, and re-wraps on width chang
 test("text view keeps the end pinned when a resize re-wraps the layout", () => {
   const text = Array.from({ length: 30 }, (_, i) => `p${i} ${"w".repeat(60)}`).join("\n");
   const view = new DialogTextView(host(24), theme, "Output", text, false, () => {});
-  const range = (lines: string[]) =>
+  const range = (lines: readonly string[]) =>
     footerOf(lines)
       .match(/Lines (\d+)-(\d+)\/(\d+)/)!
       .slice(1, 4) as [string, string, string];
@@ -685,6 +685,7 @@ class RecordingTerminal implements Terminal {
   }
   setTitle(): void {}
   setProgress(): void {}
+  setProgramStatus(): void {}
 }
 
 /** Mimics pi's ctx.ui.custom: overlays are shown on the TUI; others take focus until done. */

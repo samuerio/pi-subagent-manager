@@ -55,17 +55,17 @@ function testTheme(appearance: "dark" | "light" = "dark"): Theme {
 
 const theme = testTheme();
 
-function plain(lines: string[]): string[] {
+function plain(lines: readonly string[]): string[] {
   return lines.map((line) => stripTerminalSequences(line));
 }
 
-function lineOf(lines: string[], text: string): string {
+function lineOf(lines: readonly string[], text: string): string {
   const found = plain(lines).find((line) => line.includes(text));
   assert.ok(found, text);
   return found;
 }
 
-function indexOf(lines: string[], text: string): number {
+function indexOf(lines: readonly string[], text: string): number {
   const index = plain(lines).findIndex((line) => line.includes(text));
   assert.ok(index >= 0, text);
   return index;

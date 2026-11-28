@@ -3,19 +3,32 @@ import assert from "node:assert/strict";
 import { testSpec } from "./helpers/spec.ts";
 import { ThreadManager } from "../src/orch/manager.ts";
 import type { AgentDriver, DriverOptions } from "../src/types.ts";
+import {
+  createSessionFixture,
+  fakeForkSource,
+  forkCaptureLine,
+  forkEnvironment,
+  testCapture,
+} from "./helpers/fork.ts";
 
-// One regression scenario guards reservation visibility, lazy reopen and late-driver cleanup.
+// One regression scenario guards reservation visibility, fork-file parenting and late-driver cleanup.
 test(
-  "stop sees reserved children during lazy parent reopen and startup cannot strand shutdown",
+  "stop sees reserved children during a fork spawn and startup cannot strand shutdown",
   { timeout: 2000 },
   async () => {
     let release!: (driver: AgentDriver) => void;
     let options: DriverOptions | undefined;
     let disposed = false;
+    const env = forkEnvironment(undefined);
+    const parentCapture = testCapture({ sessionId: "restored-parent" });
+    const parentSession = createSessionFixture(undefined, {
+      id: "restored-parent",
+      extraLines: [forkCaptureLine(parentCapture)],
+    });
     const manager = new ThreadManager({
-      rootSnapshot: () => [],
       getType: (name) => testSpec(name, { description: "worker", systemPrompt: "prompt" }),
       toolsFor: () => [],
+      ...env.managerOptions,
       createDriver: async (input) => {
         options = input;
         return new Promise((resolve) => {
@@ -34,7 +47,7 @@ test(
           task: "work",
           status: "Paused",
           createdAt: 0,
-          sessionFile: "/tmp/saved.jsonl",
+          sessionFile: parentSession.file,
         },
         definition: testSpec("worker", { description: "worker", systemPrompt: "prompt" }),
       },
@@ -46,7 +59,14 @@ test(
       wait: false,
     });
     assert.equal(child.state, "starting");
-    assert.ok(manager.saved().some((item) => item.view.path === child.path));
+    // A fork without a session file yet is reserved in memory but not restorable.
+    assert.ok(manager.list().some((item) => item.path === child.path));
+    assert.equal(
+      manager.saved().some((item) => item.view.path === child.path),
+      false,
+    );
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    assert.equal(options?.fork?.parentSessionFile, parentSession.file);
     const steering = assert.rejects(
       manager.steer("/root", child.path, "later"),
       /stopped ancestor/,
@@ -61,6 +81,7 @@ test(
     );
     await manager.shutdown();
     release({
+      ...fakeForkSource(env.session, env.captured),
       prompt: async () => {},
       steer: async () => {},
       snapshot: () => [],
@@ -87,7 +108,6 @@ test("stopped idle restore reopens read-only with a fresh controller and tracks 
   let currentLeaf: string | null = null;
   const messages = [{ role: "user", content: "restored", timestamp: 0 }];
   const manager = new ThreadManager({
-    rootSnapshot: () => [],
     getType: (name) => testSpec(name, { description: "worker", systemPrompt: "prompt" }),
     toolsFor: () => [],
     createDriver: async (input) => {

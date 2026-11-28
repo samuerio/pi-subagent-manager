@@ -4,7 +4,6 @@ import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from "node:fs/promis
 import os from "node:os";
 import path from "node:path";
 import {
-  Type,
   createAssistantMessageEventStream,
   getCurrentTools,
   type AssistantMessage,
@@ -30,6 +29,7 @@ import type {
 import type { SubagentExtensionSelection } from "../src/prefs/settings.ts";
 import type { InheritedToolSource } from "../src/orch/inherited-tools.ts";
 import { fileURLToPath } from "node:url";
+import { Type } from "typebox";
 
 const answer = (text: string): AssistantMessage => ({
   role: "assistant",
@@ -261,7 +261,6 @@ test("isolated real SDK driver without credentials", async (t) => {
       path: "/root/child",
       parentPath: "/root",
       type: testSpec("worker", { systemPrompt: "ONLY CHILD PROMPT", tools: [] }),
-      inherited: [answer("inherited answer")],
       tools: [],
       onEvent: (event) => events.push(event),
       shouldPause: () => pause,
@@ -512,7 +511,7 @@ test("isolated real SDK driver without credentials", async (t) => {
           );
           await other.dispose();
           const replayed = await create(
-            extensionOptions("/root/extensions-other", { sessionFile: otherFile, inherited: [] }),
+            extensionOptions("/root/extensions-other", { sessionFile: otherFile }),
           );
           await replayed.prompt("replay pending steering");
           const replayMessages = JSON.stringify(requests.at(-1)!.messages);
@@ -529,7 +528,7 @@ test("isolated real SDK driver without credentials", async (t) => {
           await child.dispose();
           assert.equal(entries(file).filter(({ event }) => event === "shutdown").length, 1);
           const reopened = await create(
-            extensionOptions("/root/extensions-on", { sessionFile: file, inherited: [] }),
+            extensionOptions("/root/extensions-on", { sessionFile: file }),
           );
           issueToolCall();
           await reopened.prompt("restore extension branch state");
@@ -547,7 +546,7 @@ test("isolated real SDK driver without credentials", async (t) => {
           assert.match(requests.at(-1)!.system, /EXTENSION BEFORE START/);
           await reopened.dispose();
           const disabledResume = await create(
-            extensionOptions("/root/extensions-on", { sessionFile: file, inherited: [] }),
+            extensionOptions("/root/extensions-on", { sessionFile: file }),
           );
           const previousStarts = entries(file).filter(({ event }) => event === "start").length;
           issueToolCall();
@@ -628,7 +627,7 @@ test("isolated real SDK driver without credentials", async (t) => {
           };
           try {
             await assert.rejects(
-              create(options({ path: "/root/extensions-sdk-failed", inherited: [] })),
+              create(options({ path: "/root/extensions-sdk-failed" })),
               /SDK session creation failed/,
             );
             assert.equal(
@@ -731,7 +730,7 @@ test("isolated real SDK driver without credentials", async (t) => {
         await first.dispose();
         await writeModes("subagents", "runtime-other/backup", "low");
         const reopened = await create(
-          options({ path: "/root/pin-restored", sessionFile, inherited: [] }),
+          options({ path: "/root/pin-restored", sessionFile }),
         );
         await reopened.prompt("pin overrides restored");
         assertModel("runtime-other/backup");
@@ -747,7 +746,7 @@ test("isolated real SDK driver without credentials", async (t) => {
     });
 
     await t.test(
-      "read-only observation attaches mid-assistant stream and retains inherited metadata",
+      "read-only observation attaches mid-assistant stream and keeps a fresh session prefix at zero",
       async () => {
         const driver = await create(options({ path: "/root/watch-assistant" }));
         const partial = { ...answer("live partial"), stopReason: "pending" as const };
@@ -761,7 +760,7 @@ test("isolated real SDK driver without credentials", async (t) => {
           updates.push(snapshot);
           if (messageText(snapshot.assistant) === "live partial") sawPartial();
         });
-        assert.equal(initial.snapshot.inheritedCount, 1);
+        assert.equal(initial.snapshot.inheritedCount, 0);
         assert.equal(initial.snapshot.assistant, null);
         scripted = (stream) => {
           void (async () => {
@@ -791,13 +790,13 @@ test("isolated real SDK driver without credentials", async (t) => {
         const file = driver.sessionFile!;
         driver.dispose();
         const restored = await create(
-          options({ path: "/root/watch-assistant", sessionFile: file, inherited: [] }),
+          options({ path: "/root/watch-assistant", sessionFile: file }),
         );
         const history = restored.observeTranscript!(() => {});
         assert.equal(
           history.snapshot.inheritedCount,
-          1,
-          "persisted ownership retains inherited prefix count",
+          0,
+          "a fresh-root session has no inherited prefix",
         );
         assert.equal(countTextMessages([...history.snapshot.messages], "live final"), 1);
         history.unsubscribe();
@@ -1186,10 +1185,7 @@ test("isolated real SDK driver without credentials", async (t) => {
           },
           ...overrides,
         });
-      // Inherited assistant usage must never be billed to the child.
-      const driver = await create(
-        metricsOptions({ inherited: [assistant(usage(500, 500, 20, 20))] }),
-      );
+      const driver = await create(metricsOptions({}));
       const partial = assistant(usage(4, 1, 1, 0), "pending");
       const grown = assistant(usage(4, 2, 1, 2), "pending");
       const finalMessage = assistant(usage(6, 4, 2, 3));
@@ -1221,7 +1217,7 @@ test("isolated real SDK driver without credentials", async (t) => {
       driver.dispose();
       rows = [];
       costs = [];
-      const reopened = await create(metricsOptions({ sessionFile: file, inherited: [] }));
+      const reopened = await create(metricsOptions({ sessionFile: file }));
       const resumed = assistant(usage(3, 2));
       script(resumed, { type: "done", reason: "stop", message: resumed });
       await reopened.prompt("resume");
@@ -1257,7 +1253,6 @@ test("a session-less parent is rejected with an actionable message", async () =>
       path: "/root/child",
       parentPath: "/root",
       type: testSpec("worker", { systemPrompt: "worker", tools: [] }),
-      inherited: [],
       tools: [],
       onEvent: () => {},
       shouldPause: () => false,

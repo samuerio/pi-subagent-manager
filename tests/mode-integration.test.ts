@@ -305,7 +305,7 @@ await waitFor(() => requests.filter((request) => !request.path).length >= 3, "no
   });
 });
 
-test("orchestration restricts /root's prompt, not the child worker's prompt", { timeout: 15000 }, async () => {
+test("orchestration restricts /root's prompt; a fork child replays it verbatim", { timeout: 15000 }, async () => {
   await withOfflineHarness({
     specs: [worker],
     managerSettings: { subagentMode: "orchestration" },
@@ -331,8 +331,13 @@ test("orchestration restricts /root's prompt, not the child worker's prompt", { 
     assert.ok(rootRequest);
     assert.ok(childRequest);
     assert.ok(JSON.parse(rootRequest.system).endsWith(`\n\n${guidance}`));
-    assert.ok(!JSON.parse(childRequest.system).includes(guidance));
-    assert.ok(JSON.parse(childRequest.system).includes(workerSystemPrompt));
+    // Byte-identical replay: the child's system is the parent's captured head.
+    assert.equal(childRequest.system, rootRequest.system);
+    // Tool declarations must match by name AND order: the tools block sits right
+    // after the system prompt, so a reordered declaration truncates the cache.
+    assert.deepEqual(childRequest.toolNames, rootRequest.toolNames);
+    // The spec role contract travels in the identity tail instead of system.
+    assert.ok(childRequest.messagesText.includes(workerSystemPrompt));
     assert.deepEqual(errors, []);
   });
 });

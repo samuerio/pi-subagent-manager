@@ -55,7 +55,7 @@ function snapshot(current: ThreadView, revision = 0): TranscriptSnapshot {
     inheritedCount: 0,
   };
 }
-const plain = (lines: string[]) => stripTerminalSequences(lines.join("\n"));
+const plain = (lines: readonly string[]) => stripTerminalSequences(lines.join("\n"));
 
 test("circle progress frames shape-shift deterministically and settled indicators remain static", () => {
   for (const state of ["starting", "running"] as const) {

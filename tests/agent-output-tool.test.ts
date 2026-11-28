@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { testSpec } from "./helpers/spec.ts";
 import { ThreadManager } from "../src/orch/manager.ts";
 import { agentTools } from "../src/orch/tools.ts";
+import { fakeForkSource, forkEnvironment } from "./helpers/fork.ts";
 import type { AgentDriver, ThreadEvent } from "../src/types.ts";
 
 const OUTPUT = "a".repeat(20000);
@@ -17,13 +18,15 @@ type Page = {
 
 function fixture(driverOutput = OUTPUT) {
   let finish = () => {};
+  const env = forkEnvironment(undefined);
   const manager = new ThreadManager({
-    rootSnapshot: () => [],
     getType: (name) => testSpec(name),
     toolsFor: () => [],
     onEvent: (_event: ThreadEvent) => {},
+    ...env.managerOptions,
     createDriver: async (options) => {
       const driver: AgentDriver = {
+        ...fakeForkSource(env.session, env.captured),
         sessionFile: `/tmp/${options.path.replaceAll("/", "-")}.jsonl`,
         prompt: async () => {
           await new Promise<void>((resolve) => {

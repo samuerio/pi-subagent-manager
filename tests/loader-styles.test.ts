@@ -35,7 +35,7 @@ const theme = {
   colors: { accent: { kind: "rgb", r: 94, g: 172, b: 211 } },
   style: (text: string) => text,
 } as unknown as Theme;
-const plain = (lines: string[]) => stripTerminalSequences(lines.join("\n"));
+const plain = (lines: readonly string[]) => stripTerminalSequences(lines.join("\n"));
 const thread = (state: ThreadView["state"]): ThreadView => ({
   path: "/root/worker",
   parent: "/root",

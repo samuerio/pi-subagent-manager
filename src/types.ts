@@ -1,6 +1,8 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { type TSchema, Type } from "typebox";
+import type { CapturedRequest, ModelIdentityRef } from "./orch/capture.ts";
+import type { ParentModelInfo } from "./orch/eligibility.ts";
 
 export const THINKING_LEVELS = [
   "off",
@@ -240,11 +242,31 @@ export interface AgentDriver {
   sendUpdate(content: string): Promise<void> | void;
   sessionFile?: string;
   sessionLeafId?: string | null;
+  /**
+   * The driver's last captured provider request, for grandchildren forks.
+   * Absent on drivers that do not record captures.
+   */
+  getForkCapture?(): CapturedRequest | undefined;
+}
+/**
+ * True-fork descriptor: the child is a `SessionManager.forkFrom` verbatim copy
+ * of the parent file, sharing the parent's provider session id, replaying the
+ * captured system bytes and tool order so its first request hits the parent's
+ * prompt-cache prefix. Present only on relative-path (fork) spawns.
+ */
+export interface ForkDescriptor {
+  captured: CapturedRequest;
+  parentSessionFile: string;
+  /** Where to leave the copy's leaf. `undefined` means "not recorded" (a restored
+   * thread saved before leaf tracking, or a driver that never reported one): the
+   * copy keeps the file's last entry, which is what the old skip did. `null` is
+   * explicit and means the parent sat before its first entry (/tree). */
+  parentLeafId: string | null | undefined;
 }
 export interface DriverOptions {
   path: string;
   type: AgentSpec;
-  inherited: AgentMessage[];
+  fork?: ForkDescriptor;
   tools: ToolDefinition[];
   onEvent(event: DriverEvent): void;
   shouldPause(): boolean;
@@ -285,8 +307,22 @@ export interface SavedThreadView {
 export interface SavedThread {
   view: SavedThreadView;
   definition: AgentSpec;
-  /** Reserved threads may not have a transcript yet; preserve their initial context. */
-  inherited?: AgentMessage[];
+  /** Marks a true-fork thread; restore reads its fork_capture entry from the session file. */
+  fork?: true;
+}
+export interface RootForkInputs {
+  captured: CapturedRequest | undefined;
+  /** Api of the parent's last request when its payload shape could not be
+   * parsed: separates "has not sent anything yet" from "sent something this
+   * parser does not understand" in the refusal message. */
+  unparsedApi?: string;
+  /** Ids on the main session's live branch, read fresh on every spawn. The
+   * capture leaf must be one of them; a session id would not say that (pi's
+   * `/fork` copies entries verbatim under a new id, while `/tree` keeps the id). */
+  branchIds: ReadonlySet<string>;
+  sessionFile: string | undefined;
+  leafId: string | null;
+  modelIdentity: ModelIdentityRef | undefined;
 }
 export interface ThreadService {
   list(): ThreadView[];
@@ -360,7 +396,14 @@ export interface ManagerOptions {
   createDriver: DriverFactory;
   /** Optional spawn-time stamp: the role pin resolved once, before the driver starts. */
   roleModel?(role: AgentRole): { model: string; thinkingLevel: ThinkingLevel };
-  rootSnapshot(): AgentMessage[];
+  /**
+   * Fork inputs of the main conversation for /root spawns: its last captured
+   * provider request plus the session file/leaf the child will forkFrom.
+   * Absent adapters cannot fork; the spawn fails fast instead of degrading.
+   */
+  rootForkInputs?(): RootForkInputs;
+  /** Resolves a model identity for eligibility checks (virtual models). */
+  resolveForkModel?(identity: ModelIdentityRef): ParentModelInfo | undefined;
   getType(name: string): AgentSpec;
   toolsFor(path: string): ToolDefinition[];
   onEvent?(event: ThreadEvent): void;

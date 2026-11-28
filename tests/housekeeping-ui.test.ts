@@ -55,7 +55,7 @@ function thread(path: string, patch: Partial<ThreadView> = {}): ThreadView {
   };
 }
 
-const text = (lines: string[]) => lines.map((line) => stripTerminalSequences(line)).join("\n");
+const text = (lines: readonly string[]) => lines.map((line) => stripTerminalSequences(line)).join("\n");
 
 // --- rendering ------------------------------------------------------------------------------
 

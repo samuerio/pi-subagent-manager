@@ -40,7 +40,7 @@ test(
       {
         specs: [...AGENT_SPECS],
         onRequest: (request) =>
-          request.path === "/root/review"
+          request.path === "/review"
             ? answer(review)
             : answer("parent answer"),
       },
@@ -80,7 +80,9 @@ test(
         const session = await open(SessionManager.create(cwd));
         const thread = await tool<ThreadView>(session, "reviewer_spawn", {
           description: "Test spawn",
-          path: "review",
+          // Reviewers are fresh independent roots: a forked snapshot would hand
+          // them the conclusions they exist to re-derive.
+          path: "/review",
           target: "working-tree",
           wait: true,
         });
@@ -91,7 +93,7 @@ test(
         assert.deepEqual(errors, []);
 
         const child = requests.find(
-          (request) => request.path === "/root/review",
+          (request) => request.path === "/review",
         );
         assert.ok(child, "the reviewer session ran");
         // The rubric and the procedure both reach the child, and neither reaches the parent prompt.
@@ -135,7 +137,7 @@ test(
 
         // The rubric is a child-role prompt: no other session ever sees it.
         for (const request of requests.filter(
-          (entry) => entry.path !== "/root/review",
+          (entry) => entry.path !== "/review",
         ))
           assert.doesNotMatch(request.system, /# Review Guidelines/);
         assert.equal(thread.model, "integration-test/offline-alt");

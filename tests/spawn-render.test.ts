@@ -42,7 +42,7 @@ function thread(
 }
 
 /** Render a component to plain text; a wide line avoids wrapping. */
-const rendered = (component: { render: (width: number) => string[] }) =>
+const rendered = (component: { render: (width: number) => readonly string[] }) =>
   component
     .render(400)
     .map((line) => stripTerminalSequences(line))
@@ -679,7 +679,7 @@ test("the live task clips at four wrapped lines with an inline marker", () => {
     ),
     { expanded: true, isPartial: true },
     theme,
-  ) as { render: (width: number) => string[] };
+  ) as { render: (width: number) => readonly string[] };
   const raw = stripTerminalSequences(narrow.render(30).join("\n"));
   assert.match(raw, /Task line 0/);
   assert.match(raw, /Task line 3 …/);
@@ -694,7 +694,7 @@ test("the live task keeps its clip marker at narrow width", () => {
     callResult(liveThread({ task: longLine })),
     { expanded: true, isPartial: true },
     theme,
-  ) as { render: (width: number) => string[] };
+  ) as { render: (width: number) => readonly string[] };
   const raw = lines.render(18).join("\n");
   assert.ok(raw.includes("…"));
   // The task band itself stays within width with the marker intact; other

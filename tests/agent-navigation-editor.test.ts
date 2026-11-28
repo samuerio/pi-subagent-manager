@@ -46,6 +46,7 @@ class FakeTerminal implements Terminal {
   clearScreen() {}
   setTitle() {}
   setProgress() {}
+  setProgramStatus() {}
 }
 const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
 function setup(

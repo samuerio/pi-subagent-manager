@@ -8,7 +8,7 @@ import { stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
  */
 
 export interface EditorLabelInput {
-  lines: string[];
+  lines: readonly string[];
   width: number;
   /** Mode label text (already formatted; terminal control sequences are stripped). */
   label: string;
@@ -36,7 +36,9 @@ function cutToDisplayWidth(text: string, width: number): string {
 }
 
 export function decorateEditorTopBorder(input: EditorLabelInput): string[] {
-  const { lines, width, bashMode, borderColor, labelColor } = input;
+  const { width, bashMode, borderColor, labelColor } = input;
+  // Pi hands back a readonly render result; only the top border is rewritten.
+  const lines = [...input.lines];
   // Mode names come from modes.json, which may be edited by hand or by an agent.
   const label = stripTerminalSequences(input.label).replace(
     /[\x00-\x1f\x7f-\x9f]/g,
@@ -78,10 +80,10 @@ export function decorateEditorTopBorder(input: EditorLabelInput): string[] {
 
   // Measure by terminal display width, not UTF-16 length: mode names may
   // contain CJK or other wide characters that would overflow the border.
-  let labelLen = labelParts.reduce(
-    (sum, part) => sum + visibleWidth(part.text),
-    0,
-  );
+  const measureLabel = (): number =>
+    labelParts.reduce((sum, part) => sum + visibleWidth(part.text), 0);
+
+  let labelLen = measureLabel();
   if (labelLen > maxLabelLen) {
     let remainingLen = maxLabelLen;
     for (const part of labelParts) {
@@ -96,17 +98,13 @@ export function decorateEditorTopBorder(input: EditorLabelInput): string[] {
         remainingLen -= visibleWidth(part.text);
       }
     }
-    // Recompute: a wide glyph that did not fit leaves the visible label shorter
-    // than maxLabelLen, and over-reserving narrows the top border.
-    labelLen = labelParts.reduce(
-      (sum, part) => sum + visibleWidth(part.text),
-      0,
-    );
+    // A wide glyph that did not fit leaves the visible label shorter than
+    // maxLabelLen, and over-reserving narrows the top border.
+    labelLen = measureLabel();
   }
 
-  const labelChunkLen =
-    labelLeftSpace.length + labelLen + labelRightSpace.length;
-  const remaining = width - prefix.length - labelChunkLen;
+  const remaining =
+    width - prefix.length - labelLeftSpace.length - labelLen - labelRightSpace.length;
   if (remaining < 0) return lines;
 
   const right = "─".repeat(Math.max(0, remaining));

@@ -483,6 +483,13 @@ export function spawnToolNames(): string[] {
   return activeSpecs.map((spec) => spawnToolName(spec.name));
 }
 
+/** A child receives the spawn protocol only when it can both launch children
+ * and wait on them. `has` is the caller's membership test: the manager asks
+ * about the spec's tool list, the driver about the executable set. */
+export function canSpawnAndWait(has: (name: string) => boolean): boolean {
+  return spawnToolNames().some((name) => has(name)) && has("agent_wait");
+}
+
 /** `finder` -> `finder_spawn`, the tool name the parent model calls. */
 export function spawnToolName(name: string): string {
   return `${name}_spawn`;

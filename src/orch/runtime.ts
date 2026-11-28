@@ -15,6 +15,7 @@ import {
   DefaultResourceLoader,
   getAgentDir,
   ModelRuntime,
+  sessionEntryToContextMessages,
   SessionManager,
   SettingsManager,
   type ExtensionContext,
@@ -29,6 +30,13 @@ import {
 import { TranscriptChannel } from "./transcript.ts";
 import { discoverSubagentExtensions, selectSubagentExtensions } from "./extensions.ts";
 import type { InheritedToolSource } from "./inherited-tools.ts";
+import {
+  captureToEntry,
+  createCaptureRecorder,
+  FORK_CAPTURE_TYPE,
+  scanSessionCustomEntry,
+} from "./capture.ts";
+import { applyParentLeaf } from "./eligibility.ts";
 import type { SubagentExtensionSelection } from "../prefs/settings.ts";
 import { modelIdentity } from "../prefs/models.ts";
 import {
@@ -37,7 +45,8 @@ import {
   type DriverOptions,
 } from "../types.ts";
 import { resolveRoleRouting } from "./routing.ts";
-import { spawnToolNames } from "../agents/specs.ts";
+import { canSpawnAndWait } from "../agents/specs.ts";
+import { HANDBACK_PROTOCOL, SPAWN_PROTOCOL } from "./fork-prompt.ts";
 
 import {
   DIAGNOSTIC_CHANNEL,
@@ -50,12 +59,28 @@ import {
 const BUILTINS = ["read", "bash", "powershell", "edit", "write", "grep", "find", "ls"];
 /** Persisted before transcript messages so older-leaf restores still carry ownership. */
 const THREAD_OWNERSHIP_TYPE = "pi-subagent:thread:v1";
+/** Local orchestrators recreated per driver instead of inherited from the root loadout. */
+const LOCAL_ORCHESTRATORS = ["codemode", "tool_search"] as const;
 const SESSION_FILE_ERROR =
   "Subagent sessionFile must be a JSONL file inside this root's session directory";
 type ScopedModel = ExtensionContext["scopedModels"][number];
 interface ThreadOwnership {
   rootId: string;
   threadPath: string;
+}
+/**
+ * The request-affecting subset of pi's Settings that a fork must mirror.
+ * Structural on purpose: pi re-exports `Settings` from no public entry point,
+ * and the caller hands over `pi.getSettings()` unchanged. When a build adds a
+ * request-affecting setting (temperature, maxTokens), mirror it here too.
+ */
+export interface ForkSettingsSource {
+  compaction?: {
+    enabled?: boolean;
+    reserveTokens?: number;
+    keepRecentTokens?: number;
+    modelOverrides?: Record<string, { reserveTokens?: number; keepRecentTokens?: number }>;
+  };
 }
 
 function parseModelIdentity(identity: string): { provider: string; id: string } {
@@ -90,25 +115,20 @@ async function tryRealpath(target: string): Promise<string | undefined> {
   }
 }
 
+function isOwnershipEntry(data: unknown): data is ThreadOwnership {
+  if (!data || typeof data !== "object") return false;
+  const { rootId, threadPath } = data as Partial<ThreadOwnership>;
+  return typeof rootId === "string" && typeof threadPath === "string";
+}
+
+/**
+ * The latest ownership entry wins: a forked thread's file carries its parent's
+ * earlier entry on the same branch, so a first-match scan would validate the
+ * child's session file against the parent's thread path. Shared with the
+ * fork-capture reader so both custom-entry scans follow one rule.
+ */
 function ownershipFromTranscript(content: string): ThreadOwnership | undefined {
-  for (const line of content.split("\n")) {
-    if (!line.trim()) continue;
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(line);
-    } catch {
-      continue;
-    }
-    if (!parsed || typeof parsed !== "object") continue;
-    const entry = parsed as { type?: unknown; customType?: unknown; data?: unknown };
-    if (entry.type !== "custom" || entry.customType !== THREAD_OWNERSHIP_TYPE) continue;
-    const data = entry.data;
-    if (!data || typeof data !== "object") return undefined;
-    const { rootId, threadPath } = data as { rootId?: unknown; threadPath?: unknown };
-    if (typeof rootId !== "string" || typeof threadPath !== "string") return undefined;
-    return { rootId, threadPath };
-  }
-  return undefined;
+  return scanSessionCustomEntry(content, THREAD_OWNERSHIP_TYPE, isOwnershipEntry).entry;
 }
 
 /** Orchestrator file for /root and independent roots; nested parents supply their own file. */
@@ -177,6 +197,8 @@ export function createDriverFactory(
   getRootContext: () => ExtensionContext,
   getInheritedTools: () => InheritedToolSource = () => ({ tools: [], activeNames: [] }),
   getSubagentExtensions: () => SubagentExtensionSelection = () => false,
+  /** Root settings, mirrored into fork drivers so the replayed prefix is not compacted away. */
+  getRootSettings?: () => ForkSettingsSource | undefined,
 ): DriverFactory {
   const normalizeScopedModels = (
     scopedModels: ExtensionContext["scopedModels"] | null | undefined,
@@ -185,6 +207,7 @@ export function createDriverFactory(
    * Routing comes only from the modes.json role pin (fail fast). A spec never
    * carries a model and a restored session never overrides the pin, so the same
    * agent always runs on the model the active mode assigns to its role.
+   * True forks skip this: their identity is the captured parent identity.
    */
   const resolveInitialSettings = (spec: AgentSpec) => {
     const routing = resolveRoleRouting(getRootContext().cwd, spec.role);
@@ -195,7 +218,20 @@ export function createDriverFactory(
     options.signal.throwIfAborted();
     const ctx = getRootContext();
     // Tool policy is a startup snapshot; retained live sessions keep their selected set.
-    const extensionSelection = getSubagentExtensions();
+    // Forks force it off: extension tools would break the byte-identical declaration set.
+    const rawExtensionSelection = getSubagentExtensions();
+    const extensionSelection = options.fork ? false : rawExtensionSelection;
+    if (options.fork && rawExtensionSelection !== false) {
+      options.onEvent({
+        kind: "diagnostic",
+        diagnostic: {
+          level: "info",
+          source: options.path,
+          message:
+            "subagent extension selection is ignored on fork threads (declared tools must mirror the parent byte-for-byte)",
+        },
+      });
+    }
     const rootId = ctx.sessionManager.getSessionId();
     if (!/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(rootId))
       throw new Error("Unsafe root session id for subagent storage");
@@ -213,6 +249,8 @@ export function createDriverFactory(
     options.signal.throwIfAborted();
     let sessionManager: SessionManager;
     if (options.sessionFile) {
+      // Restored thread (fork or fresh root): the file already carries every setup
+      // entry, so nothing is appended here.
       await assertAcceptedSessionFile(
         options.sessionFile,
         sessionDir,
@@ -227,6 +265,51 @@ export function createDriverFactory(
         if (options.sessionLeafId === null) sessionManager.resetLeaf();
         else sessionManager.branch(options.sessionLeafId);
       }
+    } else if (options.fork) {
+      // True fork: verbatim copy of the parent file sharing the session id the
+      // captured bytes were sent under, then re-point at the parent's leaf. That
+      // id is the provider-side cache bucket (`prompt_cache_key`, session-affinity
+      // headers), so the child must claim it rather than the live id, which by
+      // definition has cached nothing when the two differ. The child's first
+      // request is the parent's request N plus the in-flight remainder plus the
+      // identity tail.
+      // forkFrom names the file <millisecond>_<id>: parallel wait:false siblings share
+      // the id, so two forks in the same millisecond collide on the exclusive create.
+      // Each retry re-derives the timestamp; the header id is unaffected.
+      for (let attempt = 0; ; attempt++) {
+        try {
+          sessionManager = SessionManager.forkFrom(
+            options.fork.parentSessionFile,
+            ctx.cwd,
+            sessionDir,
+            { id: options.fork.captured.sessionId },
+          );
+          break;
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== "EEXIST" || attempt >= 50)
+            throw error;
+          await new Promise<void>((resolve) => setTimeout(resolve, 2 + attempt));
+          options.signal.throwIfAborted();
+        }
+      }
+      if (options.fork.parentLeafId !== undefined) {
+        applyParentLeaf(sessionManager, options.fork.parentLeafId);
+      }
+      // Everything below is a zero-projection entry (custom/session_info project no
+      // messages via sessionEntryToContextMessages), so the replayed prefix stays
+      // byte-identical. The ownership count is the replayed prefix's message count.
+      const replayedCount = sessionManager
+        .getBranch()
+        .reduce((count, entry) => count + sessionEntryToContextMessages(entry).length, 0);
+      sessionManager.appendSessionInfo(`${options.type.name} ${options.path}`);
+      sessionManager.appendCustomEntry(THREAD_OWNERSHIP_TYPE, {
+        rootId,
+        threadPath: options.path,
+        inheritedCount: replayedCount,
+      });
+      // Persist the capture with the session that owns it: grandchildren fork this
+      // file directly, and the registry carries only a `fork: true` marker.
+      sessionManager.appendCustomEntry(FORK_CAPTURE_TYPE, captureToEntry(options.fork.captured));
     } else {
       const parentSession = resolveParentSession(options, ctx.sessionManager.getSessionFile());
       sessionManager = SessionManager.create(
@@ -239,35 +322,20 @@ export function createDriverFactory(
       sessionManager.appendCustomEntry(THREAD_OWNERSHIP_TYPE, {
         rootId,
         threadPath: options.path,
-        inheritedCount: options.inherited.length,
+        inheritedCount: 0,
       });
-      for (const message of options.inherited) {
-        // Summary messages are projections, not appendable SDK session entries.
-        if (message.role === "compactionSummary" || message.role === "branchSummary") {
-          sessionManager.appendMessage({
-            role: "user",
-            content: message.summary,
-            timestamp: message.timestamp,
-          });
-        } else if (message.role === "custom") {
-          sessionManager.appendCustomMessageEntry(
-            message.customType,
-            message.content,
-            message.display,
-            message.details,
-          );
-        } else if (
-          message.role === "user" ||
-          message.role === "assistant" ||
-          message.role === "toolResult" ||
-          message.role === "bashExecution"
-        ) {
-          sessionManager.appendMessage(message);
-        }
-      }
     }
     const initialScopedModels = normalizeScopedModels(ctx.scopedModels);
-    const { provider, id, thinkingLevel } = resolveInitialSettings(options.type);
+    // A fork runs on the captured parent identity for its whole life (the role pin
+    // is bypassed); a fresh root and a restored fresh root run on the role pin.
+    const fork = options.fork;
+    const { provider, id, thinkingLevel } = fork
+      ? {
+          provider: fork.captured.modelIdentity.provider,
+          id: fork.captured.modelIdentity.model,
+          thinkingLevel: fork.captured.thinkingLevel,
+        }
+      : resolveInitialSettings(options.type);
     options.signal.throwIfAborted();
     const runtime = await ModelRuntime.create({
       authPath: path.join(agentDir, "auth.json"),
@@ -319,8 +387,13 @@ export function createDriverFactory(
     };
     const model = await resolveRuntimeModel(provider, id, initialScopedModels);
     const inherited = getInheritedTools();
-    const localNames = new Set([...BUILTINS, ...options.tools.map((tool) => tool.name)]);
+    const localToolNames = new Set(options.tools.map((tool) => tool.name));
+    const localNames = new Set([...BUILTINS, ...localToolNames]);
     const externalTools = inherited.tools.filter((tool) => !localNames.has(tool.name));
+    // The root's live declaration source, keyed by name. A fork mirrors any captured
+    // name from here unless the child reproduces the declaration itself.
+    const snapshotTools = new Map(inherited.tools.map((tool) => [tool.name, tool]));
+    const builtinFactoryNames = new Set(inherited.builtinNames ?? []);
     // A spec's tool list is a complete allowlist: a name outside it is blocked,
     // and a listed-but-unavailable name is simply absent. Unknown names are not
     // an error so a spec can list a builtin the running Pi build does not expose.
@@ -330,10 +403,74 @@ export function createDriverFactory(
     const allowed = new Set(toolNames);
     const specToolNames = new Set(specTools);
     const rootActive = new Set(inherited.activeNames);
+    const isLocalOrchestrator = (name: string) =>
+      (LOCAL_ORCHESTRATORS as readonly string[]).includes(name);
+    /**
+     * A captured name is the wire name, and the wire name is not always this
+     * process's spelling: pi-ai renames builtins to Claude Code casing on OAuth
+     * tokens (`read` reaches the provider as `Read`). Resolve the same way the
+     * transport does, by lowercase name, and keep the local spelling so mirrored
+     * definitions and the `tool_call` gate match; the transport re-applies the
+     * casing on the wire, so the replayed declaration bytes stay identical.
+     */
+    const resolveDeclaredTool = (name: string): string | undefined => {
+      if (localNames.has(name) || snapshotTools.has(name) || isLocalOrchestrator(name)) return name;
+      const lowered = name.toLowerCase();
+      for (const candidate of [...localNames, ...snapshotTools.keys()]) {
+        if (candidate.toLowerCase() === lowered) return candidate;
+      }
+      return undefined;
+    };
+    /**
+     * A fork declares exactly the parent's captured tool set, in captured order:
+     * the request's tools block is derived from the replayed transcript's
+     * declarations, so any per-name difference (`declareToolChanges`) rewrites the
+     * tools block and truncates the cached prefix at the tools segment. Names this
+     * driver cannot resolve drop out (a byte divergence worth surfacing) but never
+     * fail the spawn. Everything outside `spec.tools` is declared-yet-blocked in
+     * the `tool_call` handler below.
+     */
+    const capturedToolNames = fork
+      ? (() => {
+          const resolved: string[] = [];
+          for (const declared of new Set(fork.captured.toolOrder)) {
+            const local = resolveDeclaredTool(declared);
+            if (!local) {
+              options.onEvent({
+                kind: "error",
+                text: `Declared tool ${declared} is unavailable in this fork; its tool list now diverges from the parent's cached prefix`,
+              });
+              continue;
+            }
+            if (!resolved.includes(local)) resolved.push(local);
+          }
+          return resolved;
+        })()
+      : [];
+    /**
+     * Definitions the child must take from the parent's live root loadout.
+     * Non-fork: inherited extension tools inside the spec allowlist (unchanged).
+     * Fork: every captured name the child cannot reproduce locally — extension/
+     * custom tools AND extension-overridden builtins (unified-edit's edit), whose
+     * root declaration is the snapshot's live definition. Non-overridden builtins
+     * keep the child's own pi factory definition (same bytes, child-local
+     * execution) and child-local `agent_*` verbs keep their caller-bound execute.
+     */
+    const mirroredTools = fork
+      ? capturedToolNames.flatMap((name) => {
+          const inheritedTool = snapshotTools.get(name);
+          if (!inheritedTool || localToolNames.has(name)) return [];
+          if (builtinFactoryNames.has(name) || isLocalOrchestrator(name)) return [];
+          return [inheritedTool];
+        })
+      : externalTools.filter((tool) => allowed.has(tool.name));
     // Preserve deferred/codemode exposure rather than flooding model declarations with MCP tools.
-    const activeToolNames = toolNames.filter(
-      (name) => localNames.has(name) || rootActive.has(name) || specToolNames.has(name),
-    );
+    const activeToolNames = fork
+      ? capturedToolNames
+      : toolNames.filter(
+          (name) => localNames.has(name) || rootActive.has(name) || specToolNames.has(name),
+        );
+    const declared = new Set(activeToolNames);
     const projectTrusted = ctx.isProjectTrusted?.() ?? false;
     const extensionPaths = extensionSelection === false || (Array.isArray(extensionSelection) && !extensionSelection.length)
       ? []
@@ -345,7 +482,23 @@ export function createDriverFactory(
     // Keep discovery settings OUT of this loader: reload() resolves packages with
     // auto-install enabled. An empty in-memory package/resource list ensures it
     // only loads the already-resolved files and cannot install missing packages.
-    const settingsManager = SettingsManager.inMemory({ cacheWarming: "off" }, { projectTrusted });
+    // A fork mirrors the root's request-affecting settings. pi checks compaction
+    // before a run (AgentSession._prepareRun) against the last assistant message's
+    // usage, which the fork inherits verbatim from the parent, so the child's own
+    // defaults would summarize the replayed prefix before its first request and
+    // break the cache-identical prefix. The fork eligibility guard cannot cover
+    // this: it only refuses spawns that would compact under the *root's* settings,
+    // so a root with compaction disabled or a lower reserve still forks.
+    const settingsMirror: ForkSettingsSource = {};
+    if (fork) {
+      const rootSettings = getRootSettings?.();
+      if (rootSettings?.compaction)
+        settingsMirror.compaction = structuredClone(rootSettings.compaction);
+    }
+    const settingsManager = SettingsManager.inMemory(
+      { ...settingsMirror, cacheWarming: "off" },
+      { projectTrusted },
+    );
     let parkQueue = () => {};
     const pauseBoundary = () => {
       if (!options.shouldPause()) return undefined;
@@ -386,6 +539,17 @@ export function createDriverFactory(
           }
         }),
       );
+    // Assigned by createAgentSession below. The inline factory's handlers only run
+    // while a request/run is in flight, so the recorder can close over the session.
+    let session!: Awaited<ReturnType<typeof createAgentSession>>["session"];
+    // Every driver records its last provider request, because every driver is the
+    // parent of its own children (fresh roots included).
+    const recorder = createCaptureRecorder({
+      getSessionId: () => sessionManager.getSessionId(),
+      getLeafId: () => sessionManager.getLeafId(),
+      getModel: () => session?.model,
+      getThinkingLevel: () => session?.thinkingLevel ?? "off",
+    });
     const loader = new DefaultResourceLoader({
       eventBus: childEvents,
       cwd: ctx.cwd,
@@ -407,13 +571,8 @@ export function createDriverFactory(
               sourceInfo,
               handlers: new Map(),
               tools: new Map(
-                externalTools
-                  .filter(
-                    (tool) =>
-                      allowed.has(tool.name) &&
-                      tool.name !== "codemode" &&
-                      tool.name !== "tool_search",
-                  )
+                mirroredTools
+                  .filter((tool) => !isLocalOrchestrator(tool.name))
                   .map((definition) => [definition.name, { definition, sourceInfo }]),
               ),
               messageRenderers: new Map(),
@@ -437,26 +596,22 @@ export function createDriverFactory(
         options.parentPath
           ? `Your lexical parent is ${options.parentPath}; inherited conversation comes only from that parent.`
           : "You are an independent root thread with no inherited history.",
-        "When finished, give your final answer normally so it can be handed back. To retain unfinished work without a final answer, call agent_pause (if available), then stop; resume only when instructed.",
-        ...(spawnToolNames().some((name) => allowed.has(name)) && allowed.has("agent_wait")
-          ? [
-              "Name child paths with concise task-based kebab-case slugs (e.g. /root/controller-security-research), independent of type; relative names fork your conversation, and only the main thread can spawn fresh independent roots.",
-              "For independent parallel work, launch all siblings with a spawn tool and wait:false before calling agent_wait. Children share the main conversation's depth and concurrency limits; waiting parents count as active. Do not delegate work beyond your assigned scope.",
-            ]
-          : []),
+        HANDBACK_PROTOCOL,
+        ...(canSpawnAndWait((name) => allowed.has(name)) ? SPAWN_PROTOCOL : []),
       ].join("\n\n"),
       appendSystemPromptOverride: () => [],
       extensionFactories: [
         // These orchestrators must see the CHILD loadout. Forwarding root codemode would
-        // let scripts discover/call tools outside the child's allow/block policy.
-        ...(allowed.has("codemode")
+        // let scripts discover/call tools outside the child's allow/block policy. A fork
+        // recreates them whenever the parent declared them, whatever the spec allows.
+        ...((fork ? declared.has("codemode") : allowed.has("codemode"))
           ? [
               subagentExtensions
                 ? { name: "child-codemode", factory: createCodemodeExtension(), replaceable: true }
                 : createCodemodeExtension(),
             ]
           : []),
-        ...(allowed.has("tool_search")
+        ...((fork ? declared.has("tool_search") : allowed.has("tool_search"))
           ? [
               subagentExtensions
                 ? {
@@ -470,6 +625,18 @@ export function createDriverFactory(
         (pi) => {
           pi.on("turn_end", pauseBoundary);
           pi.on("agent_before_settle", pauseBoundary);
+          // Every driver records its last request: fresh roots are the parents of
+          // their own children, and a fork child is the parent of its grandchildren.
+          pi.on("before_provider_request", recorder.handler);
+          if (fork) {
+            // The parent's exact system bytes head every request. The loader's own
+            // systemPrompt stays as the stored head; forceSystemPrompt replaces it in
+            // the provider projection, so it never reaches the wire.
+            const systemBytes = fork.captured.systemBytes;
+            pi.on("before_agent_start", (event) => {
+              event.systemPromptOptions.forceSystemPrompt = systemBytes;
+            });
+          }
           pi.on("tool_call", (event) =>
             allowed.has(event.toolName)
               ? undefined
@@ -489,10 +656,17 @@ export function createDriverFactory(
     const loadedExtensions = loader.getExtensions();
     // Manager controls remain SDK custom tools so loaded extensions cannot replace
     // them. With reload disabled, preserve the existing SDK bridge behavior exactly.
-    const customTools = [...options.tools, ...(subagentExtensions ? [] : externalTools)].filter(
-      (tool) => allowed.has(tool.name) && tool.name !== "codemode" && tool.name !== "tool_search",
-    );
-    let session: Awaited<ReturnType<typeof createAgentSession>>["session"];
+    // A fork additionally registers every mirrored parent declaration (extension
+    // tools and overridden builtins) plus its child-local verbs; execution is still
+    // narrowed to the spec allowlist by the tool_call handler above.
+    const customTools = [
+      ...(fork ? options.tools : options.tools.filter((tool) => allowed.has(tool.name))),
+      ...(subagentExtensions ? [] : mirroredTools),
+    ].filter((tool) => !isLocalOrchestrator(tool.name));
+    // Registry allowlist: every captured name plus the child-local agent_* verbs.
+    const registryToolNames = fork
+      ? [...new Set([...activeToolNames, ...options.tools.map((tool) => tool.name), ...toolNames])]
+      : toolNames;
     try {
       ({ session } = await createAgentSession({
         cwd: ctx.cwd,
@@ -506,7 +680,7 @@ export function createDriverFactory(
         sessionManager,
         // SDK `tools` is both a registry allowlist and an initial active list.
         // Register every permitted deferred tool, then narrow declarations after bind.
-        tools: toolNames,
+        tools: registryToolNames,
         customTools,
       }));
     } catch (error) {
@@ -592,9 +766,10 @@ export function createDriverFactory(
     };
     let lastScopedModelsKey = "";
     /**
-     * Report the model the child actually runs on. The pin decides the model, so
-     * a child never silently drifts to another provider; only /scoped-models is
-     * mirrored live so the child's own model cycling matches the root session.
+     * Report the model the child actually runs on. The driver identity decides the
+     * model, so a child never silently drifts to another provider; only
+     * /scoped-models is mirrored live so the child's own model cycling matches the
+     * root session.
      */
     const updateResolved = () => {
       const currentModel = session.model;
@@ -605,15 +780,21 @@ export function createDriverFactory(
         thinkingLevel: session.thinkingLevel,
       });
     };
-    /** One identity for the whole driver: the modes.json pin, never the parent or a restored session. */
-    const pinnedIdentity = `${provider}/${id}`;
-    const assertPinnedModel = (identity: string) => {
-      if (identity === pinnedIdentity) return;
+    /**
+     * One identity for the whole driver: the captured parent identity for a fork,
+     * the modes.json role pin otherwise. Never the live parent or a restored
+     * session's model.
+     */
+    const driverIdentity = `${provider}/${id}`;
+    const assertDriverIdentity = (identity: string) => {
+      if (identity === driverIdentity) return;
       throw new Error(
-        `Agent ${JSON.stringify(options.path)} runs on ${identity} but modes.json pins ${JSON.stringify(options.type.role)} to ${pinnedIdentity}; resume the agent after changing the mode`,
+        fork
+          ? `Agent ${JSON.stringify(options.path)} runs on ${identity} but its fork parent captured ${JSON.stringify(driverIdentity)}; resume the agent after changing the parent's model`
+          : `Agent ${JSON.stringify(options.path)} runs on ${identity} but modes.json pins ${JSON.stringify(options.type.role)} to ${driverIdentity}; resume the agent after changing the mode`,
       );
     };
-    const enforceModelPin = async () => {
+    const enforceDriverIdentity = async () => {
       const liveScopedModels = normalizeScopedModels(getRootContext().scopedModels);
       const key = scopedModelsKey(liveScopedModels);
       if (key !== lastScopedModelsKey) {
@@ -621,7 +802,7 @@ export function createDriverFactory(
         lastScopedModelsKey = key;
       }
       const currentModel = session.model;
-      if (!currentModel || modelIdentity(currentModel) !== pinnedIdentity)
+      if (!currentModel || modelIdentity(currentModel) !== driverIdentity)
         await session.setModel(await resolveRuntimeModel(provider, id, liveScopedModels));
       updateResolved();
     };
@@ -637,7 +818,7 @@ export function createDriverFactory(
             .join("; ")}`,
         );
       }
-      await enforceModelPin();
+      await enforceDriverIdentity();
       options.signal.throwIfAborted();
       await session.bindExtensions({ mode: "print" });
       session.setActiveToolsByName(activeToolNames);
@@ -648,9 +829,9 @@ export function createDriverFactory(
     }
     diagnosticsInitialized = true;
     const streamFunction = session.agent.streamFunction;
-    // A model switch the SDK performs internally must not silently escape the pin.
+    // A model switch the SDK performs internally must not silently escape the identity.
     session.agent.streamFunction = async (requestModel, context, streamOptions) => {
-      assertPinnedModel(modelIdentity(requestModel));
+      assertDriverIdentity(modelIdentity(requestModel));
       return streamFunction(requestModel, context, streamOptions);
     };
     const mailbox = new DurableMailbox(sessionManager);
@@ -670,7 +851,7 @@ export function createDriverFactory(
     const queueAccepted = async (kind: "steer" | "followUp", content: string) => {
       const currentModel = session.model;
       if (!currentModel) throw new Error(`Subagent ${options.path} has no selected model`);
-      assertPinnedModel(modelIdentity(currentModel));
+      assertDriverIdentity(modelIdentity(currentModel));
       ensurePersistedSession();
       const accepted = mailbox.accept(kind, content);
       emitCheckpoint();
@@ -743,9 +924,12 @@ export function createDriverFactory(
       };
     };
 
+    // A fork file carries the PARENT's ownership entry earlier on the same branch;
+    // the latest one is this thread's own (appended after the fork branch point).
     const ownership = sessionManager
       .getBranch()
-      .find((entry) => entry.type === "custom" && entry.customType === THREAD_OWNERSHIP_TYPE);
+      .filter((entry) => entry.type === "custom" && entry.customType === THREAD_OWNERSHIP_TYPE)
+      .at(-1);
     const inheritedMetadata =
       ownership?.type === "custom"
         ? (ownership.data as { inheritedCount?: unknown })?.inheritedCount
@@ -755,7 +939,7 @@ export function createDriverFactory(
       Number.isInteger(inheritedMetadata) &&
       inheritedMetadata >= 0
         ? inheritedMetadata
-        : options.inherited.length;
+        : 0;
     const transcript = new TranscriptChannel(
       () => session.messages,
       // A restored compaction has replaced the original inherited prefix.
@@ -818,6 +1002,10 @@ export function createDriverFactory(
       get sessionLeafId() {
         return sessionManager.getLeafId();
       },
+      /** The driver's last captured provider request, for grandchildren forks. */
+      getForkCapture() {
+        return recorder.get();
+      },
       async prompt(message) {
         assertOpen();
         if (running) throw new Error("Subagent is already running; use steer instead");
@@ -826,7 +1014,7 @@ export function createDriverFactory(
         baseline = session.messages.length;
         finalOutput = "";
         try {
-          await enforceModelPin();
+          await enforceDriverIdentity();
           await resumePending();
           // A stop can land while either await is in flight; on an idle session
           // session.abort() is a no-op, so the turn would otherwise run to completion.

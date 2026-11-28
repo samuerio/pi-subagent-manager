@@ -8,13 +8,30 @@ for (const scenario of ["settled", "running", "failed-prompt", "all-events"]) {
   test(`notification failure cannot crash a detached runner: ${scenario}`, () => {
     const script = `
       import assert from 'node:assert/strict';
+      import { mkdtempSync, writeFileSync } from 'node:fs';
+      import { tmpdir } from 'node:os';
+      import { join } from 'node:path';
       import { ThreadManager } from ${JSON.stringify(new URL("../src/orch/manager.ts", import.meta.url).href)};
       const scenario = ${JSON.stringify(scenario)};
       const errors = [];
       const events = [];
+      const dir = mkdtempSync(join(tmpdir(), 'pi-manager-events-'));
+      const sessionFile = join(dir, 'session.jsonl');
+      const now = new Date(0).toISOString();
+      writeFileSync(sessionFile, [
+        JSON.stringify({ type: 'session', version: 3, id: 'events-session', timestamp: now, cwd: dir }),
+        JSON.stringify({ type: 'message', id: 'u1', parentId: null, timestamp: now, message: { role: 'user', content: 'parent', timestamp: 1 } }),
+      ].join('\\n') + '\\n');
+      const captured = {
+        sessionId: 'events-session', api: 'openai-completions', systemBytes: 'SYSTEM',
+        toolOrder: [], thinkingLevel: 'off',
+        modelIdentity: { provider: 'test', model: 'offline', api: 'openai-completions' },
+      };
+      const forkInputs = { captured, sessionId: 'events-session', sessionFile, leafId: 'u1', modelIdentity: captured.modelIdentity };
       const manager = new ThreadManager({
-        rootSnapshot: () => [],
-        getType: name => ({ name, description: 'test', systemPrompt: 'test' }),
+        rootForkInputs: () => forkInputs,
+        resolveForkModel: () => ({ api: 'openai-completions' }),
+        getType: name => ({ name, description: 'test', systemPrompt: 'test', tools: [] }),
         toolsFor: () => [],
         onEvent(event) {
           events.push(event.kind);

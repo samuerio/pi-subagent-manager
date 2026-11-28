@@ -170,7 +170,7 @@ export class DialogEditor {
   invalidate(): void {
     this.editor.invalidate();
   }
-  render(width: number): string[] {
+  render(width: number): readonly string[] {
     const height = dialogHeight(this.host);
     const rows = this.editor.render(Math.max(1, width - 4)).slice(1, -1);
     const budget = Math.max(0, height - 4);
@@ -205,7 +205,7 @@ export function dialogEditor(
  * has to lay out the whole text itself and own the scroll offset.
  */
 export class DialogTextView implements Component {
-  private lines: string[] = [];
+  private lines: readonly string[] = [];
   private layoutWidth = 0;
   private scrollTop = 0;
   private pageRows = 1;
@@ -248,7 +248,7 @@ export class DialogTextView implements Component {
   }
 
   /** Whole text laid out once per width; the viewer only ever slices it. */
-  private layout(width: number): string[] {
+  private layout(width: number): readonly string[] {
     const columns = Math.max(1, width);
     if (this.layoutWidth === columns) return this.lines;
     // Sanitize line by line: dialogText also collapses newlines into spaces.
@@ -262,7 +262,7 @@ export class DialogTextView implements Component {
     return this.lines;
   }
 
-  render(width: number): string[] {
+  render(width: number): readonly string[] {
     // Fill the entire terminal: a document viewer values every row, and
     // LiveAgentView already fills the terminal the same way.
     const height = Math.max(1, this.host.terminal.rows);
@@ -348,7 +348,7 @@ export class DialogMenu {
     this.host.requestRender();
   }
   invalidate(): void {}
-  render(width: number): string[] {
+  render(width: number): readonly string[] {
     const height = dialogHeight(this.host);
     const inner = Math.max(0, width - 4);
     const legend = this.renderLegend
@@ -383,7 +383,7 @@ export class DialogMenu {
       ),
       ...this.rows.slice(start, start + this.viewport).map((row, i) => {
         const selected = start + i === this.selected;
-        const color = (text: string) => selected ? this.theme.fg("accent", text) : text;
+        const color = (text: string) => (selected ? this.theme.fg("accent", text) : text);
         const plainLabel = dialogText(row.label);
         const label = truncateToWidth(
           row.renderLabel ? row.renderLabel(plainLabel, this.theme) : plainLabel,
@@ -392,14 +392,22 @@ export class DialogMenu {
           true,
         );
         const padding = " ".repeat(Math.max(0, labelWidth - visibleWidth(label)));
-        const indicators = truncateToWidth(row.renderIndicators?.(this.theme) ?? "", indicatorWidth, "", true);
+        const indicators = truncateToWidth(
+          row.renderIndicators?.(this.theme) ?? "",
+          indicatorWidth,
+          "",
+          true,
+        );
         const indicatorPadding = " ".repeat(Math.max(0, indicatorWidth - visibleWidth(indicators)));
         const value = dialogText(row.value ?? "");
-        return color(`${selected ? "›" : " "} `)
-          + (row.renderLabel ? label : color(label))
-          + color(`${padding} │ `)
-          + (hasIndicators ? indicators + color(`${indicatorPadding} │ `) : "")
-          + (row.valueColor ? this.theme.fg(row.valueColor, value) : color(value));
+        const cells = [
+          color(`${selected ? "›" : " "} `),
+          row.renderLabel ? label : color(label),
+          color(`${padding} │ `),
+        ];
+        if (hasIndicators) cells.push(indicators, color(`${indicatorPadding} │ `));
+        cells.push(row.valueColor ? this.theme.fg(row.valueColor, value) : color(value));
+        return cells.join("");
       }),
       "",
       ...help.map((line) => this.theme.fg("muted", ` ${line}`)),
@@ -430,11 +438,19 @@ export function canOpenDialog(ctx: ExtensionContext): boolean {
   return true;
 }
 
+export interface DialogMenuOptions {
+  selectedId?: string;
+  footer?: string;
+  saveId?: string;
+  renderLegend?: (theme: Theme) => string;
+  spaceSelect?: boolean;
+}
+
 export async function dialogMenu(
   ctx: ExtensionContext,
   title: string,
   rows: DialogRow[],
-  options: { selectedId?: string; footer?: string; saveId?: string; renderLegend?: (theme: Theme) => string; spaceSelect?: boolean } = {},
+  options: DialogMenuOptions = {},
 ): Promise<string | undefined> {
   return ctx.ui.custom(
     (host, theme, _keys, done) =>
@@ -659,7 +675,7 @@ export class DialogSession {
     this.child?.invalidate();
   }
 
-  render(width: number): string[] {
+  render(width: number): readonly string[] {
     return this.child?.render(width) ?? [];
   }
 

@@ -39,7 +39,7 @@ function thread(patch: Partial<ThreadView> = {}): ThreadView {
 }
 
 /** Render a component to plain text; a wide line avoids wrapping. */
-const rendered = (component: { render: (width: number) => string[] }) =>
+const rendered = (component: { render: (width: number) => readonly string[] }) =>
   component
     .render(400)
     .map((line) => stripTerminalSequences(line))
@@ -58,7 +58,7 @@ test("agent_wait collapses to the same status line as spawn results", () => {
     { expanded: false },
     theme,
   );
-  const text = (view as { render: (width: number) => string[] }).render(400);
+  const text = (view as { render: (width: number) => readonly string[] }).render(400);
   assert.match(stripTerminalSequences(text.join("\n")), /completed.*deepseek/);
   assert.match(
     stripTerminalSequences(text.join("\n")),
@@ -74,7 +74,7 @@ test("agent_wait expands into the settled report layout", () => {
     { expanded: true },
     theme,
   );
-  const report = rendered(container as { render: (width: number) => string[] });
+  const report = rendered(container as { render: (width: number) => readonly string[] });
   assert.match(report, /Investigate the flaky test/);
   assert.match(report, /Found it in tools\.ts\./);
   assert.match(report, /completed/);
@@ -102,7 +102,7 @@ test("the status list collapses to a state census", () => {
     theme,
   );
   const text = stripTerminalSequences(
-    (view as { render: (width: number) => string[] }).render(400).join("\n"),
+    (view as { render: (width: number) => readonly string[] }).render(400).join("\n"),
   );
   assert.match(text, /2 threads/);
   assert.match(text, /completed 1/);
@@ -116,7 +116,7 @@ test("the status list expands to one status line per thread", () => {
     theme,
   );
   const text = stripTerminalSequences(
-    (container as { render: (width: number) => string[] })
+    (container as { render: (width: number) => readonly string[] })
       .render(400)
       .join("\n"),
   );
@@ -142,7 +142,7 @@ test("an output page collapses to silence; the call line carries the range", () 
     theme,
   );
   const text = stripTerminalSequences(
-    (view as { render: (width: number) => string[] }).render(400).join("\n"),
+    (view as { render: (width: number) => readonly string[] }).render(400).join("\n"),
   ).trim();
   assert.equal(text, "");
 });
@@ -158,7 +158,7 @@ test("an output page expands into just the markdown body", () => {
     { expanded: true },
     theme,
   );
-  const report = rendered(container as { render: (width: number) => string[] });
+  const report = rendered(container as { render: (width: number) => readonly string[] });
   assert.match(report, /Findings/);
   assert.match(report, /The test was flaky/);
   assert.doesNotMatch(report, /chars /);
@@ -177,7 +177,7 @@ test("an empty page expands into a placeholder", () => {
     theme,
   );
   assert.match(
-    rendered(container as { render: (width: number) => string[] }),
+    rendered(container as { render: (width: number) => readonly string[] }),
     /\(empty page\)/,
   );
 });
@@ -191,7 +191,7 @@ test("error results without a thread render as error text", () => {
     theme,
     { isError: true },
   );
-  const text = (view as { render: (width: number) => string[] }).render(400);
+  const text = (view as { render: (width: number) => readonly string[] }).render(400);
   assert.match(text.join("\n"), /Thread not found/);
 });
 
@@ -206,7 +206,7 @@ test("non-thread payloads fall back to the envelope text", () => {
     { expanded: false },
     theme,
   );
-  const text = (view as { render: (width: number) => string[] }).render(400);
+  const text = (view as { render: (width: number) => readonly string[] }).render(400);
   assert.match(text.join("\n"), /pauseRequested/);
 });
 
@@ -215,7 +215,7 @@ test("non-thread payloads fall back to the envelope text", () => {
 test("the thread call line is the tool name plus the path handle", () => {
   const text = (
     renderThreadCall({ path: "/root/worker" }, theme, "agent_wait") as {
-      render: (width: number) => string[];
+      render: (width: number) => readonly string[];
     }
   ).render(400);
   assert.equal(
@@ -229,7 +229,7 @@ test("an explicit timeoutMs is appended in bash-tool style", () => {
     stripTerminalSequences(
       (
         renderThreadCall(args, theme, "agent_wait") as {
-          render: (width: number) => string[];
+          render: (width: number) => readonly string[];
         }
       )
         .render(400)
@@ -259,7 +259,7 @@ test("agent_steer's re-armed report timer renders the same way", () => {
         theme,
         "agent_steer",
         true,
-      ) as { render: (width: number) => string[] }
+      ) as { render: (width: number) => readonly string[] }
     )
       .render(400)
       .join("\n"),
@@ -272,7 +272,7 @@ test("agent_output's call line renders the requested character range", () => {
     stripTerminalSequences(
       (
         renderThreadCall(args, theme, "agent_output") as {
-          render: (width: number) => string[];
+          render: (width: number) => readonly string[];
         }
       )
         .render(400)
@@ -333,7 +333,7 @@ test(
       stripTerminalSequences(
         (
           renderThreadCall(args, theme, "agent_steer", messagePreview) as {
-            render: (width: number) => string[];
+            render: (width: number) => readonly string[];
           }
         )
           .render(400)
@@ -396,7 +396,7 @@ test(
             { path: "/root/worker", message: "fix the flaky test" },
             theme,
             "agent_wait",
-          ) as { render: (width: number) => string[] }
+          ) as { render: (width: number) => readonly string[] }
         )
           .render(400)
           .join("\n"),
@@ -423,7 +423,7 @@ test(
           theme,
           { args: { path: "/root/worker", message } },
           steerNote,
-        ) as { render: (width: number) => string[] },
+        ) as { render: (width: number) => readonly string[] },
       );
     const reportWith = (message: unknown) => report({}, message);
     assert.match(reportWith("fix the flaky test"), /steered: fix the flaky test/);
@@ -458,7 +458,7 @@ test(
         theme,
         { args: { path: "/root/worker", message: "fix\x1b[31m the\x1b[0m flaky\ncheck \x02 later" } },
         true,
-      ) as { render: (width: number) => string[] }
+      ) as { render: (width: number) => readonly string[] }
     )
       .render(400)
       .join("\n");
@@ -473,7 +473,7 @@ test(
       envelope(thread({ output: "All tests pass.", sessionFile: "/s/worker.jsonl" })),
       { expanded: true },
       theme,
-    ) as { render: (width: number) => string[] };
+    ) as { render: (width: number) => readonly string[] };
     assert.doesNotMatch(rendered(bare), /steered:/);
     // Without a note the session line directly follows the status line: the
     // guard deleting incident (an unconditional Spacer before it) stays seen.
@@ -494,7 +494,7 @@ test("the steerUi switch keys both affordances to agent_steer's registration", (
           args,
           theme,
           {} as never,
-        ) as { render: (width: number) => string[] }
+        ) as { render: (width: number) => readonly string[] }
       )
         .render(400)
         .join("\n"),
@@ -520,7 +520,7 @@ test("the steerUi switch keys both affordances to agent_steer's registration", (
         { expanded: true, isPartial: false },
         theme,
         { args } as never,
-      ) as { render: (width: number) => string[] },
+      ) as { render: (width: number) => readonly string[] },
     );
   assert.match(
     expandReport("agent_steer", { path: "/root/worker", message: "go" }),
@@ -545,7 +545,7 @@ test(
         theme,
         "agent_steer",
         true,
-      ) as { render: (width: number) => string[] }
+      ) as { render: (width: number) => readonly string[] }
     )
       .render(400)
       .join("\n");

@@ -13,7 +13,12 @@ import {
   visibleWidth,
   wrapTextWithAnsi,
 } from "@earendil-works/pi-tui";
-import type { ThreadService, TranscriptSnapshot, TranscriptToolState } from "../types.ts";
+import type {
+  ThreadService,
+  ThreadView,
+  TranscriptSnapshot,
+  TranscriptToolState,
+} from "../types.ts";
 import { dialogText, type DialogHost } from "./dialog.ts";
 import { AGENT_PROGRESS_INTERVAL, agentProgressIcon, agentTypeLabel } from "./ui.ts";
 import type { LoaderStyle } from "../prefs/settings.ts";
@@ -31,7 +36,7 @@ export interface AgentViewportState {
 }
 
 /** Fully cover main, including at very small sizes; only trusted renderers emit terminal sequences. */
-export function fillViewport(lines: string[], width: number, height: number): string[] {
+export function fillViewport(lines: readonly string[], width: number, height: number): string[] {
   width = Math.max(0, Math.floor(width));
   height = Math.max(1, Math.floor(height));
   const result = lines.slice(0, height).map((line) => {
@@ -58,6 +63,15 @@ function json(value: unknown): string {
   } catch {
     return "[unrenderable data]";
   }
+}
+
+/** Source text for one content block, independent of detail level. */
+function blockSource(value: unknown): string {
+  if (typeof value === "string") return value;
+  const block = object(value);
+  if (block?.type === "text") return String(block.text ?? "");
+  if (block?.type === "image") return "[Image — text-only observer]";
+  return json(value);
 }
 
 /** Live transcript and manual steering. Reuse trusted pi built-ins; strip untrusted controls. */
@@ -98,7 +112,7 @@ export class LiveAgentView {
       name: string;
       width: number;
       detail: TranscriptDetail;
-      lines: string[];
+      lines: readonly string[];
     }
   >();
   constructor(
@@ -314,7 +328,7 @@ export class LiveAgentView {
   }
 
   /** One column of horizontal padding on each side of the transcript. */
-  private pad(lines: string[]): string[] {
+  private pad(lines: readonly string[]): string[] {
     return lines.map((line) => ` ${line}`);
   }
 
@@ -325,7 +339,7 @@ export class LiveAgentView {
   }
 
   /** Use the same themed Markdown (including code highlighting) as pi's main transcript. */
-  private markdown(value: string, width: number, thinking = false): string[] {
+  private markdown(value: string, width: number, thinking = false): readonly string[] {
     return new Markdown(
       text(value),
       0,
@@ -343,17 +357,8 @@ export class LiveAgentView {
     const lines: string[] = [];
     const more = this.theme.fg("dim", markdown ? "... (Ctrl+O to expand)" : "...");
     for (const value of values) {
-      const block = object(value);
-      const valueText =
-        typeof value === "string"
-          ? value
-          : block?.type === "text"
-            ? String(block.text ?? "")
-            : block?.type === "image"
-              ? "[Image — text-only observer]"
-              : json(value);
       // Bound source work before rendering a collapsed preview.
-      const safe = text(valueText);
+      const safe = text(blockSource(value));
       const bounded = safe.slice(0, 32768);
       const rendered = markdown ? this.markdown(bounded, width) : bounded.split("\n");
       for (const line of rendered) {
@@ -377,7 +382,7 @@ export class LiveAgentView {
     });
   }
 
-  private blockLines(value: unknown, width: number): string[] {
+  private blockLines(value: unknown, width: number): readonly string[] {
     if (typeof value === "string") return this.markdown(value, width);
     const block = object(value);
     if (!block) return this.wrap(json(value), width);
@@ -399,6 +404,13 @@ export class LiveAgentView {
     if (this.detail === "compact") return [];
     if (this.detail === "full") return this.blocks(content, width);
     return this.pad(this.preview(content, Math.max(1, width - 2), true));
+  }
+
+  /** Body rows for one message: custom messages follow the detail cycle, other non-chat roles collapse. */
+  private messageBody(role: string, content: unknown, width: number): string[] {
+    if (role === "custom") return this.customBlocks(content, width);
+    if (role === "user" || role === "assistant") return this.blocks(content, width);
+    return this.pad(this.preview(content, Math.max(1, width - 2)));
   }
 
   private message(message: AgentMessage, width: number): string[] {
@@ -425,11 +437,7 @@ export class LiveAgentView {
       : [];
     const lines = [
       ...this.pad([heading]),
-      ...(message.role === "custom"
-        ? this.customBlocks(content, width)
-        : collapsed
-          ? this.pad(this.preview(content, inner))
-          : this.blocks(content, width)),
+      ...this.messageBody(message.role, content, width),
       ...this.pad(errors),
       "",
     ];
@@ -449,7 +457,7 @@ export class LiveAgentView {
     // Committed call arguments are authoritative; orphan results use retained live args if available.
     if (state && !Object.keys(object(args) ?? {}).length) args = state.args;
     const cached = this.toolCache.get(id);
-    let lines: string[];
+    let lines: readonly string[];
     if (
       cached &&
       cached.args === args &&
@@ -487,7 +495,7 @@ export class LiveAgentView {
     return [...lines, ...nested];
   }
 
-  render(width: number): string[] {
+  render(width: number): readonly string[] {
     const height = Math.max(1, this.host.terminal?.rows ?? 24);
     const columns = Math.max(1, width);
     const snapshot = this.snapshot;
@@ -570,31 +578,26 @@ export class LiveAgentView {
     const input = ` ${this.input.render(inner)[0]!}`;
     const status = this.theme.fg(
       this.steerStatus ? (this.steerFailed ? "error" : "muted") : this.error ? "error" : "muted",
-      dialogText(
-        this.steerStatus ??
-          (this.error
-            ? `Attachment error: ${this.error}`
-            : thread
-              ? `${thread.task} · ${thread.status}`
-              : "Live transcript · Enter to steer"),
-      ),
+      dialogText(this.statusLabel(thread)),
     );
     // Chrome rows share the transcript's one-column side padding; `visible` is already padded.
     const chrome = (line: string) => ` ${truncateToWidth(line, inner, "")}`;
-    const lines =
-      height === 1
-        ? [input]
-        : height === 2
-          ? [chrome(header), input]
-          : height === 3
-            ? [chrome(header), chrome(this.theme.fg("dim", footer)), input]
-            : [
-                chrome(header),
-                chrome(status),
-                ...visible,
-                chrome(this.theme.fg("dim", footer)),
-                input,
-              ];
+    const footerLine = chrome(this.theme.fg("dim", footer));
+    // Tiny terminals drop chrome rows from the bottom up: input first, then header,
+    // footer and status. `visible` is already empty below four rows.
+    let lines: string[];
+    if (height === 1) lines = [input];
+    else if (height === 2) lines = [chrome(header), input];
+    else if (height === 3) lines = [chrome(header), footerLine, input];
+    else lines = [chrome(header), chrome(status), ...visible, footerLine, input];
     return fillViewport(lines, width, height);
+  }
+
+  /** Status row: steering feedback first, then an attachment failure, then the thread summary. */
+  private statusLabel(thread: ThreadView | undefined): string {
+    if (this.steerStatus) return this.steerStatus;
+    if (this.error) return `Attachment error: ${this.error}`;
+    if (thread) return `${thread.task} · ${thread.status}`;
+    return "Live transcript · Enter to steer";
   }
 }

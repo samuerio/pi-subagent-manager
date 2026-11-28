@@ -84,6 +84,18 @@ function sanitize(value: unknown, seen = new WeakSet<object>(), depth = 0): any 
   return safe;
 }
 
+/** Observer-safe text block: images and unknown payloads never reach pi's renderers. */
+function asTextBlock(block: unknown): { type: "text"; text: string } {
+  if (block && typeof block === "object") {
+    const typed = block as { type?: string; text?: unknown };
+    // Never hand image payloads to pi (even showImages:false can trigger Kitty conversion).
+    if (typed.type === "image") return { type: "text", text: "[Image — text-only observer]" };
+    if (typed.type === "text") return { type: "text", text: safeText(String(typed.text ?? "")) };
+  }
+  const raw = typeof block === "string" ? block : (JSON.stringify(sanitize(block)) ?? "");
+  return { type: "text", text: safeText(raw) };
+}
+
 export function renderTranscriptTool(
   name: string,
   id: string,
@@ -93,7 +105,7 @@ export function renderTranscriptTool(
   running: boolean,
   detail: "full" | "preview" | "compact",
   width: number,
-): string[] {
+): readonly string[] {
   // The native shell renderer owns elapsed-time intervals after markExecutionStarted().
   // An observer has no execution lifecycle to dispose, so intentionally don't start that clock.
   const ui = { requestRender() {} } as TUI;
@@ -109,26 +121,10 @@ export function renderTranscriptTool(
   const data =
     result && typeof result === "object" ? (result as Record<string, unknown>) : undefined;
   const content = data?.content ?? result;
+  const blocks = Array.isArray(content) ? content : content === undefined ? [] : [content];
   component.updateResult(
     {
-      content: (Array.isArray(content) ? content : content === undefined ? [] : [content]).map(
-        (block) => {
-          // Never hand image payloads to pi (even showImages:false can trigger Kitty conversion).
-          if (block && typeof block === "object" && (block as { type?: string }).type === "image")
-            return { type: "text", text: "[Image — text-only observer]" };
-          if (block && typeof block === "object" && (block as { type?: string }).type === "text")
-            return {
-              type: "text",
-              text: safeText(String((block as { text?: unknown }).text ?? "")),
-            };
-          return {
-            type: "text",
-            text: safeText(
-              typeof block === "string" ? block : (JSON.stringify(sanitize(block)) ?? ""),
-            ),
-          };
-        },
-      ),
+      content: blocks.map(asTextBlock),
       details: sanitize(data?.details),
       isError: isError || data?.isError === true,
     },

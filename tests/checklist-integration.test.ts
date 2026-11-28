@@ -28,6 +28,7 @@ import {
   DEFAULT_MANAGER_SETTINGS,
   type ManagerSettings,
 } from "../src/prefs/settings.ts";
+import { createHookRegistry } from "./helpers/hooks.ts";
 
 const CHECKLIST_ENTRY = "pi-checklist";
 const snapshot = (metaEnabled: unknown) => ({
@@ -541,7 +542,7 @@ async function withExtension(
   });
   const toolList = (options.tools ?? ((f) => checklistTools(f)))(file);
   const session = SessionManager.inMemory(dir);
-  const hooks = new Map<string, Function>();
+  const { hooks, on } = createHookRegistry();
   const pi = {
     getCommands: () => [],
     events: {
@@ -557,7 +558,7 @@ async function withExtension(
     setThinkingLevel() {},
     setModel: async () => true,
     registerShortcut() {},
-    on: (name: string, handler: Function) => hooks.set(name, handler),
+    on,
     appendEntry: (type: string, data: unknown) =>
       session.appendCustomEntry(type, data),
     sendMessage() {},

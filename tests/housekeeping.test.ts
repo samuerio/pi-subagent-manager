@@ -14,6 +14,7 @@ import {
 } from "../src/orch/housekeeping.ts";
 import { toolArgumentSnippet } from "../src/orch/runtime.ts";
 import { testSpec } from "./helpers/spec.ts";
+import { fakeForkSource, forkEnvironment } from "./helpers/fork.ts";
 import { ThreadManager } from "../src/orch/manager.ts";
 import type {
   AgentDriver,
@@ -688,16 +689,18 @@ const workerType = testSpec();
 function managerHarness(onActivity?: (a: ThreadActivity) => void) {
   const events: ThreadEvent[] = [];
   const drivers: { options: DriverOptions; release(): void }[] = [];
+  const env = forkEnvironment(undefined);
   const manager = new ThreadManager({
-    rootSnapshot: () => [],
     getType: () => workerType,
     toolsFor: () => [],
     onEvent: (event) => events.push(event),
     onActivity,
+    ...env.managerOptions,
     createDriver: async (options) => {
       let release = () => {};
       drivers.push({ options, release: () => release() });
       const driver: AgentDriver = {
+        ...fakeForkSource(env.session, env.captured),
         prompt: () => new Promise<void>((resolve) => (release = resolve)),
         steer: async () => {},
         snapshot: () => [],
