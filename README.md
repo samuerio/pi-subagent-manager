@@ -14,7 +14,7 @@ A real Pi session with a customized footer and Nerd Font: parallel work, nested 
 
 ## Install
 
-Requires pi **0.99.2+**.
+Requires pi **1.0.0+**.
 
 ```sh
 pi install npm:pi-subagent-manager
