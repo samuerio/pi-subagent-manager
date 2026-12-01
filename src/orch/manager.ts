@@ -120,6 +120,11 @@ function captureFromSessionFile(
 
 const active = (view: Pick<ThreadView, "state">) =>
   view.state === "starting" || view.state === "running";
+/** A thread whose run is over and whose final answer (if any) must be kept. */
+const settled = (view: Pick<ThreadView, "state">) =>
+  view.state === "completed" ||
+  view.state === "failed" ||
+  view.state === "stopped";
 export const MIN_SPAWN_TIMEOUT_MS = 30_000;
 export const MAX_SPAWN_TIMEOUT_MS = 300_000;
 function assertSpawnTimeout(timeoutMs: number): void {
@@ -686,9 +691,13 @@ export class ThreadManager {
     path = canonicalPath(path, caller);
     this.assertAccess(caller, path);
     const record = this.record(path);
+    // A settled target already has its final answer. Including it here would
+    // overwrite its state and delete view.output, so agent_output could never
+    // hand the result back. Paused/starting/running threads stay stoppable;
+    // stopping a fully settled target is a no-op returning the unchanged view.
     const targets = [...this.records.values()].filter(
       (item) =>
-        item === record ||
+        (item === record && !settled(item.view)) ||
         (isDescendant(item.view.path, path) && active(item.view)),
     );
     for (const item of targets) {

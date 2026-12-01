@@ -82,6 +82,19 @@ test("flush emits the latest snapshot once and stop clears state", () => {
   assert.equal(emitted.length, 3, "stop discards the pending snapshot");
 });
 
+test("stop ignores late pushes instead of re-arming the heartbeat", async () => {
+  const { emitted, throttler } = harness(20);
+  throttler.push(snapshot([tool("a", "running")]));
+  throttler.stop();
+  const count = emitted.length;
+  // The transcript listener unsubscribes after teardown, so a snapshot can
+  // still arrive here. It must neither emit nor start a new interval.
+  throttler.push(snapshot([tool("a", "completed")]));
+  throttler.flush();
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.equal(emitted.length, count, "no emit and no heartbeat after stop");
+});
+
 test("regressing revisions are dropped and a generation change resets the fingerprint", () => {
   const { emitted, throttler } = harness();
   const first = snapshot([tool("a", "running")]);

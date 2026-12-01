@@ -4,8 +4,10 @@ import type { TranscriptSnapshot } from "../types.ts";
  * Throttling for live spawn updates. Tool-call changes emit immediately (a
  * running→completed transition must not wait for a heartbeat); metrics ride a
  * heartbeat interval; `flush()` forces one last emit (the abort path) and
- * `stop()` tears the timer down. `heartbeatMs: 0` disables the heartbeat so
- * tests can drive emission deterministically.
+ * `stop()` permanently tears the timer down and ignores late pushes (the
+ * transcript listener is unsubscribed asynchronously after teardown).
+ * `heartbeatMs: 0` disables the heartbeat so tests can drive emission
+ * deterministically.
  */
 export interface LiveThrottler {
   push(snapshot: TranscriptSnapshot): void;
@@ -29,6 +31,7 @@ export function createLiveThrottler(options: {
   let fingerprint: string | undefined;
   let lastEmitted: TranscriptSnapshot | undefined;
   let timer: ReturnType<typeof setInterval> | undefined;
+  let stopped = false;
 
   const emitNow = (snapshot: TranscriptSnapshot) => {
     lastEmitted = snapshot;
@@ -53,6 +56,7 @@ export function createLiveThrottler(options: {
 
   return {
     push(snapshot: TranscriptSnapshot) {
+      if (stopped) return;
       // Mirror live-agent-view's accept() gate: drop regressing snapshots, and a
       // generation change invalidates everything observed for the old driver.
       if (
@@ -72,13 +76,19 @@ export function createLiveThrottler(options: {
       emitNow(snapshot);
     },
     flush() {
+      if (stopped) return;
       // Reference identity: a newer metrics-only snapshot still deserves a final frame.
       if (latest && latest !== lastEmitted) emitNow(latest);
     },
     stop() {
+      // Permanent teardown: a late snapshot from the still-attached listener
+      // must not re-arm the heartbeat after the spawn call has returned.
+      stopped = true;
       if (timer !== undefined) clearInterval(timer);
       timer = undefined;
       latest = undefined;
+      fingerprint = undefined;
+      lastEmitted = undefined;
     },
   };
 }

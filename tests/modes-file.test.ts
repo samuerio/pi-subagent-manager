@@ -180,6 +180,26 @@ test("withFileLock recovers from a malformed lock file instead of throwing", asy
   assert.ok(!existsSync(lockPath));
 });
 
+test("withFileLock propagates an EEXIST from the body without re-running it", async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "pi-modes-lock-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const filePath = join(root, "modes.json");
+  const lockPath = `${filePath}.lock`;
+  const error = Object.assign(new Error("body failed with EEXIST"), {
+    code: "EEXIST",
+  });
+  let runs = 0;
+  await assert.rejects(
+    withFileLock(filePath, async () => {
+      runs++;
+      throw error;
+    }),
+    (thrown: unknown) => thrown === error,
+  );
+  assert.equal(runs, 1, "the locked body ran exactly once");
+  assert.ok(!existsSync(lockPath), "the lock was released on the error path");
+});
+
 test("unknownModesFields recurses into roles", () => {
   const parsed = {
     version: 1,

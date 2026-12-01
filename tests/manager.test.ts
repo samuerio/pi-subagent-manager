@@ -372,6 +372,27 @@ test("cancelling a wait or timing out does not stop detached child", async () =>
   await manager.shutdown();
 });
 
+test("stopping a settled child preserves its final answer", async () => {
+  const { manager, drivers } = fixture();
+  await manager.spawn("/root", {
+    path: "worker",
+    type: "worker",
+    task: "task",
+    wait: false,
+  });
+  await tick();
+  drivers.get("/root/worker")!.finish();
+  const completed = await manager.wait("/root", "worker");
+  assert.equal(completed.state, "completed");
+  assert.ok(completed.output, "the finished child has an answer to lose");
+
+  const after = await manager.stop("/root", "worker");
+  assert.equal(after.state, "completed", "a settled thread is not re-stopped");
+  assert.equal(after.output, completed.output, "the final answer survives");
+  assert.equal(manager.get("/root/worker").output, completed.output);
+  await manager.shutdown();
+});
+
 test("stop cascades but retains sessions, and children cannot wait on ancestors", async () => {
   const { manager, drivers } = fixture({ maxLevels: 4 });
   await manager.spawn("/root", {

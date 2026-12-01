@@ -1,5 +1,5 @@
 import * as fs from "node:fs";
-import fsp from "node:fs/promises";
+import fsp, { type FileHandle } from "node:fs/promises";
 import * as path from "node:path";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import {
@@ -140,45 +140,19 @@ async function breakStaleLock(lockPath: string): Promise<boolean> {
   return true;
 }
 
-export async function withFileLock<T>(
-  filePath: string,
-  fn: () => Promise<T>,
-): Promise<T> {
-  const lockPath = getLockPathForFile(filePath);
-  await fsp.mkdir(path.dirname(lockPath), { recursive: true });
-
+/**
+ * Acquire the lock, retrying only EEXIST from the exclusive create. Keeping
+ * this loop separate from the locked body matters: if fn() itself rejected with
+ * an EEXIST-coded error, a shared catch would release the lock and re-run the
+ * whole business operation a second time.
+ */
+async function acquireLock(lockPath: string): Promise<FileHandle> {
   const start = Date.now();
   while (true) {
     try {
-      const handle = await fsp.open(lockPath, "wx");
-      try {
-        // The pid is load-bearing: breakStaleLock treats a holder without a
-        // readable pid as dead. If the write fails, release the lock and
-        // fail rather than running fn() under a lock other processes will
-        // break.
-        await handle.writeFile(
-          JSON.stringify({
-            pid: process.pid,
-            createdAt: new Date().toISOString(),
-          }) + "\n",
-          "utf8",
-        );
-      } catch (error) {
-        await handle.close().catch(() => {});
-        await fsp.unlink(lockPath).catch(() => {});
-        throw new Error(
-          `Could not write lock metadata ${lockPath}: ${error instanceof Error ? error.message : String(error)}`,
-        );
-      }
-      try {
-        return await fn();
-      } finally {
-        await handle.close().catch(() => {});
-        await fsp.unlink(lockPath).catch(() => {});
-      }
+      return await fsp.open(lockPath, "wx");
     } catch (error: unknown) {
-      const code = (error as { code?: string }).code;
-      if (code !== "EEXIST") throw error;
+      if ((error as { code?: string }).code !== "EEXIST") throw error;
       if (await breakStaleLock(lockPath)) continue;
       if (Date.now() - start > 5_000) {
         // Don't hang the UI forever.
@@ -186,6 +160,38 @@ export async function withFileLock<T>(
       }
       await sleep(40 + Math.random() * 80);
     }
+  }
+}
+
+export async function withFileLock<T>(
+  filePath: string,
+  fn: () => Promise<T>,
+): Promise<T> {
+  const lockPath = getLockPathForFile(filePath);
+  await fsp.mkdir(path.dirname(lockPath), { recursive: true });
+  const handle = await acquireLock(lockPath);
+  try {
+    try {
+      // The pid is load-bearing: breakStaleLock treats a holder without a
+      // readable pid as dead. If the write fails, release the lock and
+      // fail rather than running fn() under a lock other processes will
+      // break.
+      await handle.writeFile(
+        JSON.stringify({
+          pid: process.pid,
+          createdAt: new Date().toISOString(),
+        }) + "\n",
+        "utf8",
+      );
+    } catch (error) {
+      throw new Error(
+        `Could not write lock metadata ${lockPath}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+    return await fn();
+  } finally {
+    await handle.close().catch(() => {});
+    await fsp.unlink(lockPath).catch(() => {});
   }
 }
 

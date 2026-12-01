@@ -400,7 +400,7 @@ export function agentTools(
     ),
     threadTool(
       "agent_stop",
-      "Stop a descendant and its working children. Session history is retained; resume with agent_steer. This is cooperative cancellation, not sandbox process termination.",
+      "Stop a descendant and its working children. Session history is retained; resume with agent_steer. This is cooperative cancellation, not sandbox process termination. A target that already completed, failed, or was stopped is left untouched: the stop is a no-op that returns its unchanged view and keeps its final answer.",
       Type.Object({ path }),
       async (params) => result(compact(await threads().stop(params.path))),
     ),
