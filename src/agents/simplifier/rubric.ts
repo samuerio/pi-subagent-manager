@@ -86,6 +86,7 @@ Simplify code structure by:
 - Improving readability through clear variable and function names
 - Consolidating related logic
 - Removing unnecessary comments that describe obvious code
+- Remove comments that narrate change history: change-log lists and "previously"/"was changed to" notes restate a past state of the code and belong to git log, not the file
 - IMPORTANT: Avoid nested ternary operators - prefer switch statements or if/else chains for multiple conditions
 - Choose clarity over brevity - explicit code is often better than overly compact code
 
@@ -99,6 +100,9 @@ Avoid over-simplification that could:
 - Remove helpful abstractions that improve code organization
 - Prioritize "fewer lines" over readability (e.g., nested ternaries, dense one-liners)
 - Make the code harder to debug or extend
+- Delete comments that explain invariants, non-obvious constraints, or the reason behind a workaround; why-information is rarely recoverable from git blame
+
+A comment that both narrates a change and explains why the current code is shaped as it is counts as why-information: keep it, or trim it to the why.
 
 ## 5. Focus Scope
 
