@@ -87,7 +87,9 @@ const textOf = (message: Wire["messages"][number]): string => {
   if (typeof content === "string") return content;
   if (!Array.isArray(content)) return "";
   return content
-    .map((block: { type?: string; text?: string }) => (block?.type === "text" ? (block.text ?? "") : ""))
+    .map((block: { type?: string; text?: string }) =>
+      block?.type === "text" ? (block.text ?? "") : "",
+    )
     .join("\n");
 };
 const carriesBreakpoint = (message: Wire["messages"][number]): boolean =>

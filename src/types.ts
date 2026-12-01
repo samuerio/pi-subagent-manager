@@ -4,15 +4,7 @@ import { type TSchema, Type } from "typebox";
 import type { CapturedRequest, ModelIdentityRef } from "./orch/capture.ts";
 import type { ParentModelInfo } from "./orch/eligibility.ts";
 
-export const THINKING_LEVELS = [
-  "off",
-  "minimal",
-  "low",
-  "medium",
-  "high",
-  "xhigh",
-  "max",
-] as const;
+export const THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
 export type ThinkingLevel = (typeof THINKING_LEVELS)[number];
 /**
  * Inline-output and pagination caps, shared by the payload side (orch/tools.ts),
@@ -31,10 +23,7 @@ export const OUTPUT_PAGE_CHARS = 8000;
  * page body; truncation says "truncated" here, with the structured
  * outputTruncated/outputCharacters fields as the model-facing channel.
  */
-export function truncationNote(
-  outputCharacters: number | undefined,
-  path: string,
-): string {
+export function truncationNote(outputCharacters: number | undefined, path: string): string {
   return `output truncated at ${outputCharacters ?? OUTPUT_PREVIEW_CHARS} characters · agent_output ${path} for the rest`;
 }
 /**
@@ -48,8 +37,7 @@ export const SPAWN_BASE_FIELDS = {
       "Task-based kebab-case path. An absolute single-segment /<name> (e.g. /review-auth) from the main thread starts a fresh independent root with no inherited context; a relative name or /root/<name> forks the lexical parent's conversation (from /root, a nested path forks the intermediate thread's snapshot).",
   }),
   description: Type.String({
-    description:
-      "A very short description of the task that can be displayed to the user.",
+    description: "A very short description of the task that can be displayed to the user.",
   }),
   wait: Type.Optional(Type.Boolean()),
   timeoutMs: Type.Optional(
@@ -110,8 +98,7 @@ export interface AgentSpec {
   /** Optional literal Nerd Font glyph; displayed only when the labs setting is enabled. */
   icon?: string;
 }
-export type ThreadState =
-  "starting" | "running" | "paused" | "completed" | "failed" | "stopped";
+export type ThreadState = "starting" | "running" | "paused" | "completed" | "failed" | "stopped";
 export interface ChildDiagnostic {
   level: "info" | "warning" | "error";
   message: string;
@@ -330,10 +317,7 @@ export interface ThreadService {
   output(path: string): string;
   transcript(path: string): Promise<string>;
   /** Optional for portable adapters; the runtime manager always implements this. */
-  observeTranscript?(
-    path: string,
-    listener: TranscriptListener,
-  ): Promise<TranscriptObservation>;
+  observeTranscript?(path: string, listener: TranscriptListener): Promise<TranscriptObservation>;
   spawn(
     args: {
       path: string;
@@ -348,16 +332,8 @@ export interface ThreadService {
     signal?: AbortSignal,
   ): Promise<ThreadView>;
   /** message and/or timeoutMs (30s–5min). timeoutMs alone only re-arms a running child's report-only timeout. */
-  steer(
-    path: string,
-    message?: string,
-    timeoutMs?: number,
-  ): Promise<ThreadView>;
-  wait(
-    path: string,
-    timeoutMs?: number,
-    signal?: AbortSignal,
-  ): Promise<ThreadView>;
+  steer(path: string, message?: string, timeoutMs?: number): Promise<ThreadView>;
+  wait(path: string, timeoutMs?: number, signal?: AbortSignal): Promise<ThreadView>;
   update(message: string): ThreadView;
   pause(reason: string): ThreadView;
   stop(path: string): Promise<ThreadView>;

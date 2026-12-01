@@ -24,13 +24,9 @@ export interface PromptEntry {
  * epoch numbers. Number() on the string form yields NaN, which corrupts the
  * sort in buildHistoryList; parse both shapes and fall back on garbage.
  */
-function entryTimestamp(
-  messageTimestamp: unknown,
-  entryTimestamp: unknown,
-): number {
+function entryTimestamp(messageTimestamp: unknown, entryTimestamp: unknown): number {
   const raw = messageTimestamp ?? entryTimestamp;
-  const parsed =
-    typeof raw === "number" ? raw : raw ? Date.parse(String(raw)) : NaN;
+  const parsed = typeof raw === "number" ? raw : raw ? Date.parse(String(raw)) : NaN;
   return Number.isFinite(parsed) ? parsed : Date.now();
 }
 
@@ -42,15 +38,12 @@ function extractText(content: Array<{ type: string; text?: string }>): string {
     .trim();
 }
 
-export function collectUserPromptsFromEntries(
-  entries: Array<any>,
-): PromptEntry[] {
+export function collectUserPromptsFromEntries(entries: Array<any>): PromptEntry[] {
   const prompts: PromptEntry[] = [];
   for (const entry of entries) {
     if (entry?.type !== "message") continue;
     const message = entry?.message;
-    if (!message || message.role !== "user" || !Array.isArray(message.content))
-      continue;
+    if (!message || message.role !== "user" || !Array.isArray(message.content)) continue;
     const text = extractText(message.content);
     if (!text) continue;
     const timestamp = entryTimestamp(message.timestamp, entry.timestamp);
@@ -65,10 +58,7 @@ function getSessionDirForCwd(cwd: string): string {
 }
 
 /** Read the tail of a large session file without loading it whole. */
-async function readTail(
-  filePath: string,
-  maxBytes = TAIL_BYTES,
-): Promise<string> {
+async function readTail(filePath: string, maxBytes = TAIL_BYTES): Promise<string> {
   let fileHandle: fsPromises.FileHandle | undefined;
   try {
     const stats = await fsp.stat(filePath);
@@ -105,9 +95,7 @@ export async function loadPromptHistoryForCwd(
   excludeSessionFile?: string,
 ): Promise<PromptEntry[]> {
   const sessionDir = getSessionDirForCwd(path.resolve(cwd));
-  const resolvedExclude = excludeSessionFile
-    ? path.resolve(excludeSessionFile)
-    : undefined;
+  const resolvedExclude = excludeSessionFile ? path.resolve(excludeSessionFile) : undefined;
   const prompts: PromptEntry[] = [];
 
   let entries: Dirent[] = [];
@@ -144,14 +132,11 @@ export async function loadPromptHistoryForCwd(
   );
 
   const sortedFiles = files
-    .filter((file): file is { filePath: string; mtimeMs: number } =>
-      Boolean(file),
-    )
+    .filter((file): file is { filePath: string; mtimeMs: number } => Boolean(file))
     .sort((a, b) => b.mtimeMs - a.mtimeMs);
 
   for (const file of sortedFiles) {
-    if (resolvedExclude && path.resolve(file.filePath) === resolvedExclude)
-      continue;
+    if (resolvedExclude && path.resolve(file.filePath) === resolvedExclude) continue;
     const tail = await readTail(file.filePath);
     if (!tail) continue;
     const lines = tail.split("\n").filter(Boolean);
@@ -167,12 +152,7 @@ export async function loadPromptHistoryForCwd(
       }
       if (entry?.type !== "message") continue;
       const message = entry?.message;
-      if (
-        !message ||
-        message.role !== "user" ||
-        !Array.isArray(message.content)
-      )
-        continue;
+      if (!message || message.role !== "user" || !Array.isArray(message.content)) continue;
       const text = extractText(message.content);
       if (!text) continue;
       const timestamp = entryTimestamp(message.timestamp, entry.timestamp);
@@ -206,8 +186,7 @@ export function buildHistoryList(
 export function historiesMatch(a: PromptEntry[], b: PromptEntry[]): boolean {
   if (a.length !== b.length) return false;
   for (let i = 0; i < a.length; i += 1) {
-    if (a[i]?.text !== b[i]?.text || a[i]?.timestamp !== b[i]?.timestamp)
-      return false;
+    if (a[i]?.text !== b[i]?.text || a[i]?.timestamp !== b[i]?.timestamp) return false;
   }
   return true;
 }

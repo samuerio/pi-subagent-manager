@@ -17,10 +17,7 @@ export const SIMPLIFIER_TARGETS = ["working-tree", "branch", "paths"] as const;
  * procedure's own "Parse the target" semantics. No commands and no unfilled
  * placeholders: grammar lives in the procedure, scope in this message.
  */
-export const SIMPLIFIER_FOCUS: Record<
-  (typeof SIMPLIFIER_TARGETS)[number],
-  TargetFocus
-> = {
+export const SIMPLIFIER_FOCUS: Record<(typeof SIMPLIFIER_TARGETS)[number], TargetFocus> = {
   "working-tree": (ref) =>
     ref === undefined
       ? "Polish the current code changes (staged, unstaged and untracked files)."
@@ -42,10 +39,7 @@ export const simplifierSpawnParameters = targetParameters(
 );
 
 /** Ref grammar bound to the simplifier's vocabulary; same voice as the tool's errors. */
-export function targetRefError(
-  target: string,
-  ref: string | undefined,
-): string | undefined {
+export function targetRefError(target: string, ref: string | undefined): string | undefined {
   return sharedTargetRefError(SIMPLIFIER_TARGETS, target, ref);
 }
 
@@ -54,10 +48,7 @@ export function targetRefError(
  * self-sufficiency rule. A malformed target throws here, before any child
  * starts and before any file is edited.
  */
-export function composeSimplifierTask(params: {
-  target: string;
-  targetRef?: string;
-}): string {
+export function composeSimplifierTask(params: { target: string; targetRef?: string }): string {
   return composeTargetTask(params, {
     targets: SIMPLIFIER_TARGETS,
     focus: SIMPLIFIER_FOCUS,

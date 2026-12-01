@@ -1246,9 +1246,7 @@ test("Actions View actions open the read-only pager with the full text", async (
   assert.ok(body.includes("Second line"), body.join(" | "));
 });
 test("Actions Stop on a settled leaf notifies instead of a silent no-op", async () => {
-  const threads = [
-    thread("/root/a", { parent: "/root", state: "completed", output: "answer" }),
-  ];
+  const threads = [thread("/root/a", { parent: "/root", state: "completed", output: "answer" })];
   const notifications: Array<[string, string]> = [];
   const stops: string[] = [];
   const controller = {

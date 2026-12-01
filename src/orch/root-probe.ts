@@ -92,8 +92,7 @@ export function registerRootProbe(pi: ExtensionAPI, options: RootProbeOptions): 
    */
   let pendingOrphans: string[] = [];
 
-  const isProbeRun = (): boolean =>
-    attempt !== null && probeToken.getStore() === attempt.token;
+  const isProbeRun = (): boolean => attempt !== null && probeToken.getStore() === attempt.token;
 
   function hideWorkingRow(ctx: ExtensionContext): void {
     if (workingHidden) return;
@@ -131,7 +130,11 @@ export function registerRootProbe(pi: ExtensionAPI, options: RootProbeOptions): 
       const settings = SettingsManager.inMemory(pi.getSettings(), {
         projectTrusted: ctx.isProjectTrusted(),
       });
-      return shouldCompact(usage.tokens, usage.contextWindow, settings.getCompactionSettings(model));
+      return shouldCompact(
+        usage.tokens,
+        usage.contextWindow,
+        settings.getCompactionSettings(model),
+      );
     } catch {
       // An unreadable threshold must not block the fork path.
       return false;

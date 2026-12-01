@@ -95,9 +95,21 @@ test("isolated real SDK driver without credentials", async (t) => {
         modes: {
           default: {
             roles: {
-              main: { provider: "runtime-test", modelId: "model/with/slashes", thinkingLevel: "off" },
-              oracle: { provider: "runtime-test", modelId: "model/with/slashes", thinkingLevel: "low" },
-              subagents: { provider: "runtime-test", modelId: "model/with/slashes", thinkingLevel: "low" },
+              main: {
+                provider: "runtime-test",
+                modelId: "model/with/slashes",
+                thinkingLevel: "off",
+              },
+              oracle: {
+                provider: "runtime-test",
+                modelId: "model/with/slashes",
+                thinkingLevel: "low",
+              },
+              subagents: {
+                provider: "runtime-test",
+                modelId: "model/with/slashes",
+                thinkingLevel: "low",
+              },
             },
           },
         },
@@ -729,9 +741,7 @@ test("isolated real SDK driver without credentials", async (t) => {
         const sessionFile = first.sessionFile!;
         await first.dispose();
         await writeModes("subagents", "runtime-other/backup", "low");
-        const reopened = await create(
-          options({ path: "/root/pin-restored", sessionFile }),
-        );
+        const reopened = await create(options({ path: "/root/pin-restored", sessionFile }));
         await reopened.prompt("pin overrides restored");
         assertModel("runtime-other/backup");
         // Non-reasoning models clamp the pinned thinking level.
@@ -885,7 +895,11 @@ test("isolated real SDK driver without credentials", async (t) => {
 
           // A tool that exists locally but is absent from the allowlist must not be declared.
           const strict = await create(
-            options({ path: "/root/allowlist-strict", tools: [probe], type: { ...options().type, tools: [] } }),
+            options({
+              path: "/root/allowlist-strict",
+              tools: [probe],
+              type: { ...options().type, tools: [] },
+            }),
           );
           await strict.prompt("No tools");
           assert.deepEqual(requests.at(-1)!.toolNames, []);
@@ -902,9 +916,7 @@ test("isolated real SDK driver without credentials", async (t) => {
               .snapshot()
               .some(
                 (msg) =>
-                  msg.role === "toolResult" &&
-                  msg.toolCallId === "blocked-probe" &&
-                  msg.isError,
+                  msg.role === "toolResult" && msg.toolCallId === "blocked-probe" && msg.isError,
               ),
           );
           assert.equal(executions, 0);
@@ -954,7 +966,6 @@ test("isolated real SDK driver without credentials", async (t) => {
           .some((request) => JSON.stringify(request.messages).includes("queued refinement")),
       );
     });
-
 
     await t.test("steering a live child keeps its pinned model", async () => {
       let releaseDone!: () => void;
@@ -1032,7 +1043,6 @@ test("isolated real SDK driver without credentials", async (t) => {
       );
       assert.deepEqual(new DurableMailbox(reopened).pending(), recovered);
     });
-
 
     await t.test("assistant errors and cancellation reject, cleanup is idempotent", async () => {
       next = { ...answer(""), stopReason: "error", errorMessage: "terminal fake failure" };
@@ -1224,8 +1234,6 @@ test("isolated real SDK driver without credentials", async (t) => {
       assert.deepEqual(rows, [[3, 2, false]]);
       assert.deepEqual(costs, [0.005]);
     });
-
-
   } finally {
     for (const driver of drivers) driver.dispose();
     if (previous === undefined) delete process.env.PI_CODING_AGENT_DIR;

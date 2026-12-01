@@ -16,12 +16,7 @@ import { toolArgumentSnippet } from "../src/orch/runtime.ts";
 import { testSpec } from "./helpers/spec.ts";
 import { fakeForkSource, forkEnvironment } from "./helpers/fork.ts";
 import { ThreadManager } from "../src/orch/manager.ts";
-import type {
-  AgentDriver,
-  DriverOptions,
-  ThreadActivity,
-  ThreadEvent,
-} from "../src/types.ts";
+import type { AgentDriver, DriverOptions, ThreadActivity, ThreadEvent } from "../src/types.ts";
 
 const flush = async () => {
   for (let i = 0; i < 5; i++) await new Promise<void>((resolve) => setImmediate(resolve));

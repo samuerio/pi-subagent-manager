@@ -1,7 +1,4 @@
-import type {
-  ExtensionAPI,
-  ExtensionContext,
-} from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { ModelSelectorComponent } from "@earendil-works/pi-coding-agent";
 import type { ThinkingLevel } from "../types.ts";
 import { ModesController } from "./runtime.ts";
@@ -46,24 +43,17 @@ function validateModeNameOrError(
   if (!name) return "Mode name cannot be empty";
   if (/\s/.test(name)) return "Mode name cannot contain whitespace";
   if (isReservedModeName(name)) return `Mode name "${name}" is reserved`;
-  if (!opts?.allowExisting && existing[name])
-    return `Mode "${name}" already exists`;
+  if (!opts?.allowExisting && existing[name]) return `Mode "${name}" already exists`;
   return null;
 }
 
 function roleFromAction(action: string): keyof ModeRoles {
-  return action === "Change main"
-    ? "main"
-    : action === "Change oracle"
-      ? "oracle"
-      : "subagents";
+  return action === "Change main" ? "main" : action === "Change oracle" ? "oracle" : "subagents";
 }
 
 // ModelSelectorComponent expects ModelRuntime but ctx exposes ModelRegistry.
 // This adapter bridges the two so we don't need internal runtime access.
-function createModelRuntimeFromRegistry(
-  registry: ExtensionContext["modelRegistry"],
-): {
+function createModelRuntimeFromRegistry(registry: ExtensionContext["modelRegistry"]): {
   getAvailableSnapshot(): readonly any[];
   getModel(provider: string, modelId: string): any | undefined;
   refresh(options?: {
@@ -76,8 +66,7 @@ function createModelRuntimeFromRegistry(
     getModel: (provider, modelId) => registry.find(provider, modelId),
     refresh: async (options) => {
       const result = await registry.refresh(options as any);
-      if (result && typeof (result as any).errors !== "undefined")
-        return result as any;
+      if (result && typeof (result as any).errors !== "undefined") return result as any;
       return { aborted: false, errors: new Map() };
     },
     getError: () => registry.getError(),
@@ -90,9 +79,7 @@ async function pickModelForModeUI(
 ): Promise<{ provider: string; modelId: string } | undefined> {
   if (!ctx.hasUI) return undefined;
   const main = spec.roles?.main;
-  const currentModel = main
-    ? ctx.modelRegistry.find(main.provider, main.modelId)
-    : ctx.model;
+  const currentModel = main ? ctx.modelRegistry.find(main.provider, main.modelId) : ctx.model;
   const scopedModels: Array<{ model: any; thinkingLevel: string }> = [];
   return ctx.ui.custom<{ provider: string; modelId: string } | undefined>(
     (tui, _theme, _keybindings, done) => {
@@ -115,20 +102,13 @@ async function pickThinkingLevelForModeUI(
 ): Promise<ThinkingLevel | null | undefined> {
   if (!ctx.hasUI) return undefined;
   const defaultValue = current ?? "off";
-  const options = [
-    ...THINKING_LEVELS_ALL,
-    THINKING_UNSET_LABEL as ThinkingLevel,
-  ];
+  const options = [...THINKING_LEVELS_ALL, THINKING_UNSET_LABEL as ThinkingLevel];
   // Prefer the current selection by ordering it first.
-  const ordered = [
-    defaultValue,
-    ...options.filter((option) => option !== defaultValue),
-  ];
+  const ordered = [defaultValue, ...options.filter((option) => option !== defaultValue)];
   const choice = await ctx.ui.select("Thinking level", ordered);
   if (!choice) return undefined;
   if (choice === THINKING_UNSET_LABEL) return null;
-  if (THINKING_LEVELS_ALL.includes(choice as ThinkingLevel))
-    return choice as ThinkingLevel;
+  if (THINKING_LEVELS_ALL.includes(choice as ThinkingLevel)) return choice as ThinkingLevel;
   return undefined;
 }
 
@@ -138,10 +118,7 @@ async function handleModeChoiceUI(
   choice: string,
 ): Promise<void> {
   // In the "custom" overlay, selecting another mode offers use vs store.
-  if (
-    modes.currentModeName === CUSTOM_MODE_NAME &&
-    choice !== CUSTOM_MODE_NAME
-  ) {
+  if (modes.currentModeName === CUSTOM_MODE_NAME && choice !== CUSTOM_MODE_NAME) {
     if (!ctx.hasUI) return;
     const action = await ctx.ui.select(`Mode "${choice}"`, ["use", "store"]);
     if (!action) return;
@@ -154,30 +131,23 @@ async function handleModeChoiceUI(
     const overlay = modes.customOverlay ?? modes.getCurrentSelectionSpec();
     const persisted = await modes.storeSelectionIntoMode(ctx, choice, overlay);
     if (!persisted)
-      ctx.ui.notify(
-        `Stored into "${choice}" in memory only; modes.json was not saved.`,
-        "warning",
-      );
+      ctx.ui.notify(`Stored into "${choice}" in memory only; modes.json was not saved.`, "warning");
     await modes.applyMode(ctx, choice);
-    if (persisted)
-      ctx.ui.notify(`Stored ${CUSTOM_MODE_NAME} into "${choice}"`, "info");
+    if (persisted) ctx.ui.notify(`Stored ${CUSTOM_MODE_NAME} into "${choice}"`, "info");
     return;
   }
   await modes.applyMode(ctx, choice);
 }
 
-async function selectModeUI(
-  modes: ModesController,
-  ctx: ExtensionContext,
-): Promise<void> {
+async function selectModeUI(modes: ModesController, ctx: ExtensionContext): Promise<void> {
   if (!ctx.hasUI) return;
   while (true) {
     await modes.ensureRuntime(ctx);
     const names = orderedModeNames(modes.data.modes);
-    const choice = await ctx.ui.select(
-      `Mode (current: ${modes.currentModeName})`,
-      [...names, MODE_UI_CONFIGURE],
-    );
+    const choice = await ctx.ui.select(`Mode (current: ${modes.currentModeName})`, [
+      ...names,
+      MODE_UI_CONFIGURE,
+    ]);
     if (!choice) return;
     if (choice === MODE_UI_CONFIGURE) {
       await configureModesUI(modes, ctx);
@@ -188,19 +158,12 @@ async function selectModeUI(
   }
 }
 
-async function configureModesUI(
-  modes: ModesController,
-  ctx: ExtensionContext,
-): Promise<void> {
+async function configureModesUI(modes: ModesController, ctx: ExtensionContext): Promise<void> {
   if (!ctx.hasUI) return;
   while (true) {
     await modes.ensureRuntime(ctx);
     const names = orderedModeNames(modes.data.modes);
-    const choice = await ctx.ui.select("Configure modes", [
-      ...names,
-      MODE_UI_ADD,
-      MODE_UI_BACK,
-    ]);
+    const choice = await ctx.ui.select("Configure modes", [...names, MODE_UI_ADD, MODE_UI_BACK]);
     if (!choice || choice === MODE_UI_BACK) return;
     if (choice === MODE_UI_ADD) {
       const created = await addModeUI(modes, ctx);
@@ -218,10 +181,7 @@ async function addModeUI(
   if (!ctx.hasUI) return undefined;
   await modes.ensureRuntime(ctx);
   while (true) {
-    const raw = await ctx.ui.input(
-      "New mode name",
-      "e.g. docs, review, planning",
-    );
+    const raw = await ctx.ui.input("New mode name", "e.g. docs, review, planning");
     if (raw === undefined) return undefined;
     const name = normalizeModeNameInput(raw);
     const error = validateModeNameOrError(name, modes.data.modes);
@@ -234,9 +194,7 @@ async function addModeUI(
     // pins) so a fresh mode does not break subagent dispatch (fail fast).
     const selection = modes.customOverlay ?? modes.getCurrentSelectionSpec();
     const baseModeName =
-      modes.currentModeName === CUSTOM_MODE_NAME
-        ? modes.lastRealMode
-        : modes.currentModeName;
+      modes.currentModeName === CUSTOM_MODE_NAME ? modes.lastRealMode : modes.currentModeName;
     const inheritedRoles = JSON.parse(
       JSON.stringify(modes.data.modes[baseModeName]?.roles ?? {}),
     ) as ModeRoles;
@@ -267,9 +225,7 @@ async function editRoleUI(
   await modes.ensureRuntime(ctx);
   // Seed the picker from the role's current pin; fall back to the live
   // selection so a fresh role starts from something sensible.
-  const seed =
-    modes.data.modes[modeName]?.roles?.[role] ??
-    modes.data.modes[modeName]?.roles?.main;
+  const seed = modes.data.modes[modeName]?.roles?.[role] ?? modes.data.modes[modeName]?.roles?.main;
   // pickModelForModeUI reads roles.main; the role pin must ride in as main
   // or the picker opens on the session model instead of the role's pin.
   const selected = await pickModelForModeUI(ctx, {
@@ -303,8 +259,7 @@ async function editRoleUI(
   );
   // Only main affects the running session immediately; oracle/subagents pins
   // are read fresh from modes.json on each subagent dispatch.
-  if (role === "main" && modes.currentModeName === modeName)
-    await modes.applyMode(ctx, modeName);
+  if (role === "main" && modes.currentModeName === modeName) await modes.applyMode(ctx, modeName);
 }
 
 function renameModesRecord(
@@ -373,12 +328,7 @@ export async function editModeUI(
     const modelLabel = main ? `${main.provider}/${main.modelId}` : "(no model)";
     const thinkingLabel = main?.thinkingLevel ?? THINKING_UNSET_LABEL;
     const rolesSummary = describeRoles(spec.roles);
-    const actions = [
-      "Change name",
-      "Change main",
-      "Change oracle",
-      "Change subagents",
-    ];
+    const actions = ["Change name", "Change main", "Change oracle", "Change subagents"];
     if (!isDefaultModeName(modeName)) actions.push("Delete mode");
     actions.push(MODE_UI_BACK);
     const action = await ctx.ui.select(
@@ -392,19 +342,12 @@ export async function editModeUI(
       if (renamed) modeName = renamed;
       continue;
     }
-    if (
-      action === "Change main" ||
-      action === "Change oracle" ||
-      action === "Change subagents"
-    ) {
+    if (action === "Change main" || action === "Change oracle" || action === "Change subagents") {
       await editRoleUI(modes, ctx, modeName, roleFromAction(action));
       continue;
     }
     if (action === "Delete mode") {
-      const ok = await ctx.ui.confirm(
-        "Delete mode",
-        `Delete mode "${modeName}"?`,
-      );
+      const ok = await ctx.ui.confirm("Delete mode", `Delete mode "${modeName}"?`);
       if (!ok) continue;
       let persisted: boolean;
       try {
@@ -416,10 +359,7 @@ export async function editModeUI(
       }
       if (persisted) ctx.ui.notify(`Deleted mode "${modeName}"`, "info");
       else
-        ctx.ui.notify(
-          `Deleted "${modeName}" in memory only; modes.json was not saved.`,
-          "warning",
-        );
+        ctx.ui.notify(`Deleted "${modeName}" in memory only; modes.json was not saved.`, "warning");
       return;
     }
   }
@@ -468,10 +408,7 @@ export async function removeModeRecord(
 }
 
 /** /mode command and the mode shortcuts. */
-export function registerModesUi(
-  pi: ExtensionAPI,
-  modes: ModesController,
-): void {
+export function registerModesUi(pi: ExtensionAPI, modes: ModesController): void {
   pi.registerCommand("mode", {
     description: "Select prompt mode",
     handler: async (args, ctx) => {
@@ -491,19 +428,14 @@ export function registerModesUi(
         if (!target) {
           if (!ctx.hasUI) return;
           const names = orderedModeNames(modes.data.modes);
-          target = await ctx.ui.select(
-            "Store current selection into mode",
-            names,
-          );
+          target = await ctx.ui.select("Store current selection into mode", names);
           if (!target) return;
         }
         if (target === CUSTOM_MODE_NAME) {
-          if (ctx.hasUI)
-            ctx.ui.notify(`Cannot store into "${CUSTOM_MODE_NAME}"`, "warning");
+          if (ctx.hasUI) ctx.ui.notify(`Cannot store into "${CUSTOM_MODE_NAME}"`, "warning");
           return;
         }
-        const selection =
-          modes.customOverlay ?? modes.getCurrentSelectionSpec();
+        const selection = modes.customOverlay ?? modes.getCurrentSelectionSpec();
         const persisted = await modes.storeSelectionIntoMode(
           ctx as ExtensionContext,
           target,

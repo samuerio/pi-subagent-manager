@@ -1,13 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import {
-  mkdtempSync,
-  mkdirSync,
-  rmSync,
-  writeFileSync,
-  readFileSync,
-  chmodSync,
-} from "node:fs";
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync, readFileSync, chmodSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ModesController } from "../src/modes/runtime.ts";
@@ -70,8 +63,7 @@ function fixture(
     hasUI: Boolean(options?.ui),
     ui: options?.ui
       ? {
-          notify: (text: string, kind: string) =>
-            options!.ui!.notify.push({ text, kind }),
+          notify: (text: string, kind: string) => options!.ui!.notify.push({ text, kind }),
         }
       : undefined,
     model: options?.model ?? { provider: "p", id: "main", reasoning: true },
@@ -299,10 +291,7 @@ test("persistRuntime refuses to rewrite a corrupt modes.json and warns", async (
   assert.equal(notices.length, 1);
   assert.match(notices[0]!.text, /not valid JSON/);
   // The user's file is preserved byte for byte.
-  assert.equal(
-    readFileSync(join(process.env.PI_CODING_AGENT_DIR!, "modes.json"), "utf8"),
-    corrupt,
-  );
+  assert.equal(readFileSync(join(process.env.PI_CODING_AGENT_DIR!, "modes.json"), "utf8"), corrupt);
 });
 
 test("saving a file with unknown fields warns instead of stripping silently", async (t) => {
@@ -356,10 +345,7 @@ test("a refused deletion warns instead of claiming success", async (t) => {
   };
   (f.ctx.ui as unknown as Record<string, unknown>).confirm = async () => true;
   // The file cannot be parsed, so every persist attempt is refused.
-  writeFileSync(
-    join(process.env.PI_CODING_AGENT_DIR!, "modes.json"),
-    "{ not valid json",
-  );
+  writeFileSync(join(process.env.PI_CODING_AGENT_DIR!, "modes.json"), "{ not valid json");
   await f.modes.onSessionStart(f.ctx, sessionStart);
   selections = ["fast", "Delete mode", undefined as unknown as string];
   await editModeUI(f.modes, f.ctx, "fast");
@@ -415,10 +401,7 @@ test("a refused store warns instead of claiming success", async (t) => {
     }),
     { ui: { notify: notices } as never },
   );
-  writeFileSync(
-    join(process.env.PI_CODING_AGENT_DIR!, "modes.json"),
-    "{ not valid json",
-  );
+  writeFileSync(join(process.env.PI_CODING_AGENT_DIR!, "modes.json"), "{ not valid json");
   await f.modes.onSessionStart(f.ctx, sessionStart);
   // The store computes a patch (new mode) but persistence is refused.
   await f.modes.storeSelectionIntoMode(f.ctx, "work", { roles: {} });
@@ -499,15 +482,11 @@ test("a failed deletion surfaces an error instead of crashing", async (t) => {
   try {
     selections = ["Delete mode", undefined as unknown as string];
     await editModeUI(f.modes, f.ctx, "work");
-    const failure = notices.find((notice) =>
-      /Could not save modes\.json/.test(notice.text),
-    );
+    const failure = notices.find((notice) => /Could not save modes\.json/.test(notice.text));
     assert.ok(failure, JSON.stringify(notices));
     assert.equal(failure.kind, "error");
     // The mode survives on disk: nothing was persisted.
-    const persisted = JSON.parse(
-      readFileSync(join(agentDir, "modes.json"), "utf8"),
-    );
+    const persisted = JSON.parse(readFileSync(join(agentDir, "modes.json"), "utf8"));
     assert.ok(persisted.modes.work);
   } finally {
     chmodSync(agentDir, 0o700);

@@ -14,12 +14,7 @@ import {
  * resolve one honestly either, so the whole entry was dropped with the
  * reviewer-focus-alignment spec.
  */
-export const REVIEWER_TARGETS = [
-  "working-tree",
-  "branch",
-  "commit",
-  "paths",
-] as const;
+export const REVIEWER_TARGETS = ["working-tree", "branch", "commit", "paths"] as const;
 
 /**
  * Per-kind focus sentences for the composed first message, transplanted from
@@ -31,10 +26,7 @@ export const REVIEWER_TARGETS = [
  * fallback variants). The closing "provide prioritized findings" line stays
  * in the rubric's Output format section.
  */
-export const REVIEWER_FOCUS: Record<
-  (typeof REVIEWER_TARGETS)[number],
-  TargetFocus
-> = {
+export const REVIEWER_FOCUS: Record<(typeof REVIEWER_TARGETS)[number], TargetFocus> = {
   "working-tree": (ref) =>
     ref === undefined
       ? "Review the current code changes (staged, unstaged, and untracked files)."
@@ -60,18 +52,12 @@ export const reviewerSpawnParameters = targetParameters(
 );
 
 /** Ref grammar bound to the reviewer's vocabulary; same voice as the tool's errors. */
-export function targetRefError(
-  target: string,
-  ref: string | undefined,
-): string | undefined {
+export function targetRefError(target: string, ref: string | undefined): string | undefined {
   return sharedTargetRefError(REVIEWER_TARGETS, target, ref);
 }
 
 /** The reviewer's first message: TARGET descriptor, focus sentence, self-sufficiency rule. */
-export function composeReviewerTask(params: {
-  target: string;
-  targetRef?: string;
-}): string {
+export function composeReviewerTask(params: { target: string; targetRef?: string }): string {
   return composeTargetTask(params, {
     targets: REVIEWER_TARGETS,
     focus: REVIEWER_FOCUS,

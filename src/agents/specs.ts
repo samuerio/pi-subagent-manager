@@ -1,14 +1,8 @@
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { REVIEW_RUBRIC } from "./reviewer/rubric.ts";
-import {
-  composeReviewerTask,
-  reviewerSpawnParameters,
-} from "./reviewer/target.ts";
-import {
-  composeSimplifierTask,
-  simplifierSpawnParameters,
-} from "./simplifier/target.ts";
+import { composeReviewerTask, reviewerSpawnParameters } from "./reviewer/target.ts";
+import { composeSimplifierTask, simplifierSpawnParameters } from "./simplifier/target.ts";
 import { SIMPLIFIER_SYSTEM_PROMPT } from "./simplifier/rubric.ts";
 import { type AgentSpec, type AgentSpecName } from "../types.ts";
 
@@ -28,20 +22,10 @@ const REPORT_TOOLS = ["agent_update", "agent_pause"] as const;
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 /** The only skill shipped with an agent; resolved once so the child gets a stable absolute path. */
-const LIBRARIAN_SKILL_DIR = path.join(
-  __dirname,
-  "librarian",
-  "skills",
-  "librarian",
-);
+const LIBRARIAN_SKILL_DIR = path.join(__dirname, "librarian", "skills", "librarian");
 
 /** Browser automation for end-to-end tests; shipped beside the spec so it travels with the package. */
-const PLAYWRIGHT_CLI_SKILL_DIR = path.join(
-  __dirname,
-  "task",
-  "skills",
-  "playwright-cli",
-);
+const PLAYWRIGHT_CLI_SKILL_DIR = path.join(__dirname, "task", "skills", "playwright-cli");
 
 const TASK_SYSTEM_PROMPT = `You are pi, a powerful AI coding agent.
 
@@ -373,16 +357,7 @@ export const AGENT_SPECS: readonly AgentSpec[] = [
     role: "subagents",
     color: "mdCode",
     icon: "\u{f121}",
-    tools: [
-      ...REPORT_TOOLS,
-      "read",
-      "write",
-      "edit",
-      "bash",
-      "grep",
-      "find",
-      "ls",
-    ],
+    tools: [...REPORT_TOOLS, "read", "write", "edit", "bash", "grep", "find", "ls"],
     skills: [PLAYWRIGHT_CLI_SKILL_DIR],
   },
   {
@@ -446,9 +421,7 @@ export const AGENT_SPECS: readonly AgentSpec[] = [
 ];
 
 let activeSpecs: readonly AgentSpec[] = AGENT_SPECS;
-let byName = new Map<string, AgentSpec>(
-  AGENT_SPECS.map((spec) => [spec.name, spec]),
-);
+let byName = new Map<string, AgentSpec>(AGENT_SPECS.map((spec) => [spec.name, spec]));
 
 /**
  * Replace the active roster. This exists for tests that need synthetic agents

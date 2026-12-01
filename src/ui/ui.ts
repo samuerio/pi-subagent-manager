@@ -548,11 +548,13 @@ export async function showThreads(
           // stop() preserves a settled target's final answer, so a settled leaf
           // with no live descendants is a true no-op; say so instead of letting
           // the menu re-render identically and read as a broken action.
-          const activeDescendants = controller.list().some(
-            (item) =>
-              item.path.startsWith(`${selectedPath}/`) &&
-              (item.state === "starting" || item.state === "running"),
-          );
+          const activeDescendants = controller
+            .list()
+            .some(
+              (item) =>
+                item.path.startsWith(`${selectedPath}/`) &&
+                (item.state === "starting" || item.state === "running"),
+            );
           await controller.stop(selectedPath);
           if (SETTLED_STATES.has(before.state) && !activeDescendants)
             ctx.ui.notify(

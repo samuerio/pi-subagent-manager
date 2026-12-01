@@ -45,10 +45,7 @@ export interface AgentNavigationEditorOptions {
    * Border color factory, re-evaluated every render (mode + bash mode aware).
    * Receives the current label and whether the draft starts with `!`.
    */
-  borderColorProvider?: (
-    label: string,
-    isBashMode: boolean,
-  ) => (text: string) => string;
+  borderColorProvider?: (label: string, isBashMode: boolean) => (text: string) => string;
 }
 
 /**
@@ -115,9 +112,7 @@ export class AgentNavigationEditor extends CustomEditor {
       label,
       bashMode: isBashMode,
       borderColor: this.borderColor,
-      labelColor:
-        this.navigation.modeLabelColor ??
-        ((text: string) => this.borderColor(text)),
+      labelColor: this.navigation.modeLabelColor ?? ((text: string) => this.borderColor(text)),
     });
   }
 
@@ -128,10 +123,8 @@ export class AgentNavigationEditor extends CustomEditor {
   }
 
   private ordinaryArrow(data: string, direction: "left" | "right"): boolean {
-    if (!matchesKey(data, direction === "left" ? Key.left : Key.right))
-      return false;
-    const action =
-      direction === "left" ? "tui.editor.cursorLeft" : "tui.editor.cursorRight";
+    if (!matchesKey(data, direction === "left" ? Key.left : Key.right)) return false;
+    const action = direction === "left" ? "tui.editor.cursorLeft" : "tui.editor.cursorRight";
     // Editor uses the global TUI bindings; CustomEditor uses the injected app
     // manager. Both must agree, and a conflicting remap wins conservatively.
     for (const keys of [this.navigationKeys, getKeybindings()]) {
@@ -156,8 +149,7 @@ export class AgentNavigationEditor extends CustomEditor {
     let direction: "left" | "right" | undefined;
     if (this.ordinaryArrow(data, "left")) direction = "left";
     else if (this.ordinaryArrow(data, "right")) direction = "right";
-    if (outer && (!direction || (this.pending && this.pending !== direction)))
-      this.inputEpoch++;
+    if (outer && (!direction || (this.pending && this.pending !== direction))) this.inputEpoch++;
     const previousPaste = this.pastePending;
     const wasPaste = previousPaste || data.includes("\x1b[200~");
     // Update before dispatch: Pi recursively sends a suffix after the end
@@ -206,8 +198,7 @@ export class AgentNavigationEditor extends CustomEditor {
     } finally {
       this.dispatchDepth--;
       if (this.onChange === observeChange) this.onChange = originalChange;
-      if (this.onExtensionShortcut === observeShortcut)
-        this.onExtensionShortcut = originalShortcut;
+      if (this.onExtensionShortcut === observeShortcut) this.onExtensionShortcut = originalShortcut;
       if (consumed) this.pastePending = previousPaste;
       if (!consumed) {
         // Track only public input; over-suppress when precedence is ambiguous.

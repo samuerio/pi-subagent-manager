@@ -5,16 +5,12 @@ import { checklistGuidance } from "./checklist-integration.ts";
 /** One line per spawn verb so /root learns the agent roster without an agent_types call. */
 function agentRoster(): string {
   return listAgentSpecs()
-    .map(
-      (spec) =>
-        `${spawnToolName(spec.name)} (${spec.name}): ${firstSentence(spec.description)}`,
-    )
+    .map((spec) => `${spawnToolName(spec.name)} (${spec.name}): ${firstSentence(spec.description)}`)
     .join("\n");
 }
 
 function firstSentence(text: string): string {
-  const line =
-    text.split("\n").find((entry) => entry.trim().length > 0) ?? text;
+  const line = text.split("\n").find((entry) => entry.trim().length > 0) ?? text;
   const end = line.search(/\.(\s|$)/);
   return (end > 0 ? line.slice(0, end + 1) : line).trim();
 }

@@ -13,11 +13,7 @@ import {
   withOfflineHarness,
 } from "./helpers/integrationHarness.ts";
 import { testSpec } from "./helpers/spec.ts";
-import {
-  FORK_CAPTURE_TYPE,
-  captureToEntry,
-  type CapturedRequest,
-} from "../src/orch/capture.ts";
+import { FORK_CAPTURE_TYPE, captureToEntry, type CapturedRequest } from "../src/orch/capture.ts";
 
 const ROOT_MAILBOX_ENTRY = "pi-subagent:root-mailbox:v1";
 const answer = (text: string): AssistantMessage => ({
@@ -83,8 +79,7 @@ test(
           // A true fork replays the parent's system and carries the spec role
           // contract in the identity tail, so look at the messages.
           const isChild =
-            request.path === "/root/worker" &&
-            request.messagesText.includes("ONLY OFFLINE CHILD");
+            request.path === "/root/worker" && request.messagesText.includes("ONLY OFFLINE CHILD");
           if (request.path !== null && !isChild) unexpectedCalls++;
           return isChild && request.pathCall === 1
             ? toolUse("pause-1", "agent_pause", { reason: "Need parent input" })
@@ -466,7 +461,11 @@ test(
         assert.ok(JSON.stringify(mailboxEntries).includes(CHILD_OUTPUT));
 
         const childContext = SessionManager.open(spawned.sessionFile!).buildSessionContext();
-        assert.equal(childContext.model?.modelId, "offline", "the driver's identity comes from the capture");
+        assert.equal(
+          childContext.model?.modelId,
+          "offline",
+          "the driver's identity comes from the capture",
+        );
         // The copied transcript keeps the parent file's own thinking-level change;
         // the request identity above is what the fork runs on.
         assert.equal(childContext.thinkingLevel, "high");

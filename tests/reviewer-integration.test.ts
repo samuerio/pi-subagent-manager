@@ -40,9 +40,7 @@ test(
       {
         specs: [...AGENT_SPECS],
         onRequest: (request) =>
-          request.path === "/review"
-            ? answer(review)
-            : answer("parent answer"),
+          request.path === "/review" ? answer(review) : answer("parent answer"),
       },
       async ({ cwd, open, close, errors, requests, tool }) => {
         // Pin every role to a different model id so routing is observable: the harness
@@ -73,10 +71,7 @@ test(
           },
         };
         await mkdir(path.join(cwd, ".pi"), { recursive: true });
-        await writeFile(
-          path.join(cwd, ".pi", "modes.json"),
-          JSON.stringify(modes),
-        );
+        await writeFile(path.join(cwd, ".pi", "modes.json"), JSON.stringify(modes));
         const session = await open(SessionManager.create(cwd));
         const thread = await tool<ThreadView>(session, "reviewer_spawn", {
           description: "Test spawn",
@@ -92,9 +87,7 @@ test(
         assert.match(thread.output ?? "", /^Verdict: correct/);
         assert.deepEqual(errors, []);
 
-        const child = requests.find(
-          (request) => request.path === "/review",
-        );
+        const child = requests.find((request) => request.path === "/review");
         assert.ok(child, "the reviewer session ran");
         // The rubric and the procedure both reach the child, and neither reaches the parent prompt.
         assert.match(child.system, /# Review Guidelines/);
@@ -106,39 +99,17 @@ test(
           child.messagesText,
           /Read AGENTS\.md \/ CLAUDE\.md \/ REVIEW_GUIDELINES\.md yourself/,
         );
-        assert.doesNotMatch(
-          child.messagesText,
-          /Focus on the new spawn parameter handling/,
-        );
+        assert.doesNotMatch(child.messagesText, /Focus on the new spawn parameter handling/);
         // Read-only allowlist is enforced at declaration time, not just by the prompt.
-        for (const name of [
-          "read",
-          "bash",
-          "grep",
-          "find",
-          "ls",
-          "agent_update",
-          "agent_pause",
-        ])
+        for (const name of ["read", "bash", "grep", "find", "ls", "agent_update", "agent_pause"])
           assert.ok(child.toolNames.includes(name), name);
-        for (const name of [
-          "write",
-          "edit",
-          "reviewer_spawn",
-          "task_spawn",
-          "agent_wait",
-        ])
+        for (const name of ["write", "edit", "reviewer_spawn", "task_spawn", "agent_wait"])
           assert.equal(child.toolNames.includes(name), false, name);
         // Role routing applies the subagents pin instead of reusing the parent model.
-        assert.equal(
-          `${child.provider}/${child.modelId}`,
-          "integration-test/offline-alt",
-        );
+        assert.equal(`${child.provider}/${child.modelId}`, "integration-test/offline-alt");
 
         // The rubric is a child-role prompt: no other session ever sees it.
-        for (const request of requests.filter(
-          (entry) => entry.path !== "/review",
-        ))
+        for (const request of requests.filter((entry) => entry.path !== "/review"))
           assert.doesNotMatch(request.system, /# Review Guidelines/);
         assert.equal(thread.model, "integration-test/offline-alt");
         await close(session);
@@ -169,10 +140,7 @@ test(
         );
         assert.deepEqual(errors, []);
         // Rejection happens in composeTask: no reviewer thread was ever started.
-        assert.equal(
-          requests.filter((request) => request.path === "/root/review").length,
-          0,
-        );
+        assert.equal(requests.filter((request) => request.path === "/root/review").length, 0);
         await close(session);
       },
     );

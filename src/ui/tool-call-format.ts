@@ -11,9 +11,7 @@ const SUMMARY_LIMIT = 200;
 const COMMAND_PREVIEW = 60;
 
 function argsOf(args: unknown): Record<string, unknown> {
-  return args && typeof args === "object"
-    ? (args as Record<string, unknown>)
-    : {};
+  return args && typeof args === "object" ? (args as Record<string, unknown>) : {};
 }
 
 function str(value: unknown): string {
@@ -28,9 +26,7 @@ function bound(value: string): string {
     .replace(/[\x00-\x1f\x7f-\x9f]/g, " ")
     .replace(/\s+/g, " ")
     .trim();
-  return flat.length > SUMMARY_LIMIT
-    ? `${flat.slice(0, SUMMARY_LIMIT)}…`
-    : flat;
+  return flat.length > SUMMARY_LIMIT ? `${flat.slice(0, SUMMARY_LIMIT)}…` : flat;
 }
 
 /** cwd-relative when the path lives under cwd, otherwise $HOME collapsed to `~`. */
@@ -42,9 +38,7 @@ function shortenPath(raw: string, cwd: string): string {
     return relative || ".";
   }
   const home = process.env.HOME;
-  return home && resolved.startsWith(`${home}/`)
-    ? `~${resolved.slice(home.length)}`
-    : resolved;
+  return home && resolved.startsWith(`${home}/`) ? `~${resolved.slice(home.length)}` : resolved;
 }
 
 function firstString(args: Record<string, unknown>, keys: string[]): string {
@@ -52,9 +46,7 @@ function firstString(args: Record<string, unknown>, keys: string[]): string {
     const value = str(args[key]);
     if (value) return value;
   }
-  const fallback = Object.values(args).find(
-    (value) => typeof value === "string" && value,
-  );
+  const fallback = Object.values(args).find((value) => typeof value === "string" && value);
   return typeof fallback === "string" ? fallback : "";
 }
 
@@ -62,19 +54,13 @@ function firstString(args: Record<string, unknown>, keys: string[]): string {
  * The human-readable part of a tool-call line; the tool name is rendered by the
  * caller (`→ read src/auth/retry.ts`). Mirrors the dotfiles subagents summaries.
  */
-export function toolCallSummary(
-  toolName: string,
-  args: unknown,
-  cwd: string,
-): string {
+export function toolCallSummary(toolName: string, args: unknown, cwd: string): string {
   const a = argsOf(args);
   switch (toolName) {
     case "bash": {
       const command = str(a.command) || str(a.cmd) || "...";
       const preview =
-        command.length > COMMAND_PREVIEW
-          ? `${command.slice(0, COMMAND_PREVIEW)}…`
-          : command;
+        command.length > COMMAND_PREVIEW ? `${command.slice(0, COMMAND_PREVIEW)}…` : command;
       return bound(`$ ${preview}`);
     }
     case "read": {
@@ -90,22 +76,15 @@ export function toolCallSummary(
     case "write":
     case "edit": {
       const raw = firstString(a, ["file_path", "path"]);
-      const lines =
-        typeof a.content === "string"
-          ? a.content.split("\n").length
-          : undefined;
+      const lines = typeof a.content === "string" ? a.content.split("\n").length : undefined;
       return bound(
-        lines && lines > 1
-          ? `${shortenPath(raw, cwd)} (${lines} lines)`
-          : shortenPath(raw, cwd),
+        lines && lines > 1 ? `${shortenPath(raw, cwd)} (${lines} lines)` : shortenPath(raw, cwd),
       );
     }
     case "grep": {
       const pattern = firstString(a, ["pattern", "query"]);
       const target = firstString(a, ["path"]);
-      return bound(
-        target ? `"${pattern}" in ${shortenPath(target, cwd)}` : `"${pattern}"`,
-      );
+      return bound(target ? `"${pattern}" in ${shortenPath(target, cwd)}` : `"${pattern}"`);
     }
     case "glob":
       return bound(firstString(a, ["pattern"]));
@@ -124,10 +103,7 @@ export function toolCallSummary(
 }
 
 /** Map a transcript tool state onto its bounded live entry. */
-export function captureToolCall(
-  tool: TranscriptToolState,
-  cwd: string,
-): LiveToolCall {
+export function captureToolCall(tool: TranscriptToolState, cwd: string): LiveToolCall {
   return {
     name: tool.toolName,
     summary: toolCallSummary(tool.toolName, tool.args, cwd),

@@ -38,10 +38,7 @@ test("compose renders the TARGET descriptor plus self-sufficiency instructions",
     targetRef: "/tmp/wt",
   });
   assert.match(worktree, /^TARGET: working-tree:\/tmp\/wt\n/);
-  assert.match(
-    worktree,
-    /in the worktree at \/tmp\/wt \(a worktree of the current repository\)\./,
-  );
+  assert.match(worktree, /in the worktree at \/tmp\/wt \(a worktree of the current repository\)\./);
   const branch = composeSimplifierTask({ target: "branch", targetRef: "main" });
   assert.match(branch, /^TARGET: branch:main\n/);
   assert.match(
@@ -64,14 +61,8 @@ test("compose renders the TARGET descriptor plus self-sufficiency instructions",
 });
 
 test("compose rejects malformed input in the tool's voice", () => {
-  assert.throws(
-    () => composeSimplifierTask({ target: "pr" }),
-    /target must be one of/,
-  );
-  assert.throws(
-    () => composeSimplifierTask({ target: "snap" }),
-    /target must be one of/,
-  );
+  assert.throws(() => composeSimplifierTask({ target: "pr" }), /target must be one of/);
+  assert.throws(() => composeSimplifierTask({ target: "snap" }), /target must be one of/);
   // A valued kind without its ref fails clearly.
   assert.throws(
     () => composeSimplifierTask({ target: "branch" }),
@@ -82,14 +73,7 @@ test("compose rejects malformed input in the tool's voice", () => {
 test("parameters carry target/targetRef and never task", () => {
   const properties = (simplifierSpawnParameters as any).properties;
   assert.equal("task" in properties, false);
-  for (const key of [
-    "path",
-    "description",
-    "wait",
-    "timeoutMs",
-    "target",
-    "targetRef",
-  ])
+  for (const key of ["path", "description", "wait", "timeoutMs", "target", "targetRef"])
     assert.ok(key in properties, key);
   assert.doesNotMatch(JSON.stringify(properties.target), /commit|pr/);
 });
@@ -97,10 +81,7 @@ test("parameters carry target/targetRef and never task", () => {
 test("the simplifier focus sentences carry scope only, no mechanism", () => {
   for (const key of SIMPLIFIER_TARGETS) {
     const sentence = SIMPLIFIER_FOCUS[key]();
-    assert.doesNotMatch(
-      sentence,
-      /git |rev-parse|merge-base|status --porcelain/,
-    );
+    assert.doesNotMatch(sentence, /git |rev-parse|merge-base|status --porcelain/);
     assert.doesNotMatch(sentence, /\{[a-z]+\}/);
   }
 });

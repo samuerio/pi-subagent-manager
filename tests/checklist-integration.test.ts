@@ -1,11 +1,5 @@
 import assert from "node:assert/strict";
-import {
-  mkdirSync,
-  mkdtempSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
@@ -24,10 +18,7 @@ import {
   detectChecklistPackage,
 } from "../src/orch/checklist-integration.ts";
 import { subagentPrompt } from "../src/orch/prompt.ts";
-import {
-  DEFAULT_MANAGER_SETTINGS,
-  type ManagerSettings,
-} from "../src/prefs/settings.ts";
+import { DEFAULT_MANAGER_SETTINGS, type ManagerSettings } from "../src/prefs/settings.ts";
 import { createHookRegistry } from "./helpers/hooks.ts";
 
 const CHECKLIST_ENTRY = "pi-checklist";
@@ -60,10 +51,7 @@ type FakeTool = {
   exposure?: string;
   sourceInfo?: { path?: unknown };
 };
-function fakePi(
-  tools: FakeTool[],
-  active: string[] = tools.map((tool) => tool.name),
-) {
+function fakePi(tools: FakeTool[], active: string[] = tools.map((tool) => tool.name)) {
   return {
     getAllTools: () => tools.map((tool) => ({ exposure: "direct", ...tool })),
     getActiveTools: () => active,
@@ -73,9 +61,7 @@ const checklistTools = (
   file: string,
   overrides: Partial<Record<string, FakeTool>> = {},
 ): FakeTool[] =>
-  CHECKLIST_TOOL_NAMES.map(
-    (name) => overrides[name] ?? { name, sourceInfo: { path: file } },
-  );
+  CHECKLIST_TOOL_NAMES.map((name) => overrides[name] ?? { name, sourceInfo: { path: file } });
 
 test("checklist versions: only strict 3.x.y or later is supported", () => {
   for (const version of [
@@ -133,10 +119,7 @@ test("detection requires reachable checklist tools from the real pi-checklist pa
   };
   // Missing / hidden / inactive tools.
   assert.match(reason(fakePi([])), /checklist_create is not loaded and active/);
-  assert.match(
-    reason(fakePi(checklistTools(good).slice(0, 2))),
-    /checklist_update is not loaded/,
-  );
+  assert.match(reason(fakePi(checklistTools(good).slice(0, 2))), /checklist_update is not loaded/);
   assert.match(
     reason(
       fakePi(
@@ -152,18 +135,12 @@ test("detection requires reachable checklist tools from the real pi-checklist pa
     /checklist_read is not loaded/,
   );
   assert.match(
-    reason(
-      fakePi(checklistTools(good), ["checklist_create", "checklist_read"]),
-    ),
+    reason(fakePi(checklistTools(good), ["checklist_create", "checklist_read"])),
     /checklist_update is not loaded/,
   );
   // Origin problems.
   assert.match(
-    reason(
-      fakePi(
-        checklistTools(good, { checklist_read: { name: "checklist_read" } }),
-      ),
-    ),
+    reason(fakePi(checklistTools(good, { checklist_read: { name: "checklist_read" } }))),
     /does not come from a pi-checklist package file/,
   );
   assert.match(
@@ -228,9 +205,7 @@ test("detection requires reachable checklist tools from the real pi-checklist pa
     );
   }
   assert.match(
-    reason(
-      fakePi(checklistTools(installPackage(root, "bad-json", "{not json"))),
-    ),
+    reason(fakePi(checklistTools(installPackage(root, "bad-json", "{not json")))),
     /could not verify pi-checklist/,
   );
   assert.match(
@@ -265,9 +240,7 @@ test("detection resolves symlinks to the owning package and newer majors pass", 
     JSON.stringify({ name: "not-it", version: "0.0.1" }),
   );
   assert.deepEqual(
-    detectChecklistPackage(
-      fakePi(checklistTools(join(root, "linked", "src", "index.ts"))),
-    ),
+    detectChecklistPackage(fakePi(checklistTools(join(root, "linked", "src", "index.ts")))),
     { eligible: true },
   );
 });
@@ -316,11 +289,7 @@ test("mirror: global preference beats branch snapshot, snapshot beats default, u
       entries(ctx).appendCustomEntry(CHECKLIST_ENTRY, snapshot(branchMeta));
     const mirror = new ChecklistMetaMirror(() => dir);
     mirror.reset(ctx as never);
-    assert.equal(
-      mirror.metaEnabled(ctx as never),
-      expected,
-      JSON.stringify({ prefs, branchMeta }),
-    );
+    assert.equal(mirror.metaEnabled(ctx as never), expected, JSON.stringify({ prefs, branchMeta }));
   }
 });
 
@@ -331,18 +300,13 @@ test("mirror follows later local snapshots but ignores later cross-session globa
   mirror.reset(ctx as never);
   assert.equal(mirror.metaEnabled(ctx as never), false);
   // Another session writes global true: the local pi-checklist closure does not change.
-  writeFileSync(
-    join(dir, "pi-checklist.json"),
-    JSON.stringify({ metaEnabled: true }),
-  );
+  writeFileSync(join(dir, "pi-checklist.json"), JSON.stringify({ metaEnabled: true }));
   assert.equal(mirror.metaEnabled(ctx as never), false);
   // Local /checklist settings meta appends a snapshot.
   entries(ctx).appendCustomEntry(CHECKLIST_ENTRY, snapshot(true));
   assert.equal(mirror.metaEnabled(ctx as never), true);
   // Tool results carry snapshots too; unrelated tools, bad schemas and other custom types do not.
-  entries(ctx).appendMessage(
-    toolResult("other_tool", snapshot(false)) as never,
-  );
+  entries(ctx).appendMessage(toolResult("other_tool", snapshot(false)) as never);
   entries(ctx).appendCustomEntry("other", snapshot(false));
   entries(ctx).appendCustomEntry(CHECKLIST_ENTRY, {
     v: 2,
@@ -351,16 +315,10 @@ test("mirror follows later local snapshots but ignores later cross-session globa
   });
   entries(ctx).appendCustomEntry(CHECKLIST_ENTRY, { v: 1, metaEnabled: false });
   assert.equal(mirror.metaEnabled(ctx as never), true);
-  entries(ctx).appendMessage(
-    toolResult("checklist_update", snapshot(false)) as never,
-  );
+  entries(ctx).appendMessage(toolResult("checklist_update", snapshot(false)) as never);
   assert.equal(mirror.metaEnabled(ctx as never), false);
   entries(ctx).appendCustomEntry(CHECKLIST_ENTRY, snapshot("true"));
-  assert.equal(
-    mirror.metaEnabled(ctx as never),
-    false,
-    "only boolean true enables",
-  );
+  assert.equal(mirror.metaEnabled(ctx as never), false, "only boolean true enables");
   entries(ctx).appendCustomEntry(CHECKLIST_ENTRY, snapshot(true));
   assert.equal(mirror.metaEnabled(ctx as never), true);
   // Session lifecycle reseeds with the same precedence: now global true wins over a stale false.
@@ -392,10 +350,7 @@ test("mirror reseeds when the branch checkpoint disappears and fails closed on e
   };
   mirror.reset(broken as never);
   assert.equal(mirror.metaEnabled(broken as never), false);
-  assert.equal(
-    new ChecklistMetaMirror(() => dir).metaEnabled(broken as never),
-    false,
-  );
+  assert.equal(new ChecklistMetaMirror(() => dir).metaEnabled(broken as never), false);
   // An empty branch has no checkpoint and still follows the first snapshot.
   const empty = sessionContext();
   const fromEmpty = new ChecklistMetaMirror(() => dir);
@@ -415,18 +370,13 @@ test("checklistStatus needs both the package and live meta", (t) => {
   const ctx = sessionContext();
   const mirror = new ChecklistMetaMirror(() => dir);
   mirror.reset(ctx as never);
-  const withMetaOff = checklistStatus(
-    fakePi(checklistTools(file)),
-    mirror,
-    ctx as never,
-  );
+  const withMetaOff = checklistStatus(fakePi(checklistTools(file)), mirror, ctx as never);
   assert.equal(withMetaOff.eligible, false);
   assert.match(withMetaOff.reason!, /\/checklist settings meta/);
   entries(ctx).appendCustomEntry(CHECKLIST_ENTRY, snapshot(true));
-  assert.deepEqual(
-    checklistStatus(fakePi(checklistTools(file)), mirror, ctx as never),
-    { eligible: true },
-  );
+  assert.deepEqual(checklistStatus(fakePi(checklistTools(file)), mirror, ctx as never), {
+    eligible: true,
+  });
   assert.equal(
     checklistStatus(fakePi([]), mirror, ctx as never).eligible,
     false,
@@ -446,8 +396,7 @@ test("prompt gating: guidance only when opt-in AND eligible, never in off mode",
         };
         const prompt = subagentPrompt(settings, eligible);
         if (subagentMode === "off") assert.equal(prompt, undefined);
-        else if (checklistIntegration && eligible)
-          assert.match(prompt!, GUIDANCE);
+        else if (checklistIntegration && eligible) assert.match(prompt!, GUIDANCE);
         else
           assert.equal(
             prompt,
@@ -460,25 +409,16 @@ test("prompt gating: guidance only when opt-in AND eligible, never in off mode",
       ...DEFAULT_MANAGER_SETTINGS,
       subagentMode: "orchestration",
     }),
-    subagentPrompt(
-      { ...DEFAULT_MANAGER_SETTINGS, subagentMode: "orchestration" },
-      true,
-    ),
+    subagentPrompt({ ...DEFAULT_MANAGER_SETTINGS, subagentMode: "orchestration" }, true),
     "eligibility alone without the Labs opt-in adds nothing",
   );
 });
 
 test("guidance text: root orchestration must use the checklist, opportunistic is optional, both tag meta.agent", () => {
   const orchestration = checklistGuidance("orchestration");
-  assert.match(
-    orchestration,
-    /MUST use checklist_create, checklist_read and checklist_update/,
-  );
+  assert.match(orchestration, /MUST use checklist_create, checklist_read and checklist_update/);
   assert.match(orchestration, /meta: \{ agent: "\/root\/task-slug" \}/);
-  assert.match(
-    orchestration,
-    /at most 10 keys, keys ≤40 characters, strings ≤200 characters/,
-  );
+  assert.match(orchestration, /at most 10 keys, keys ≤40 characters, strings ≤200 characters/);
   const opportunistic = checklistGuidance("opportunistic");
   assert.doesNotMatch(opportunistic, /MUST/);
   assert.match(opportunistic, /optional in opportunistic mode/);
@@ -495,14 +435,9 @@ test("guidance text: root orchestration must use the checklist, opportunistic is
     },
     true,
   )!;
+  assert.ok(full.startsWith(base), "existing prompt is preserved verbatim; guidance is appended");
   assert.ok(
-    full.startsWith(base),
-    "existing prompt is preserved verbatim; guidance is appended",
-  );
-  assert.ok(
-    Object.keys({ agent: "/root/research-checklist-integration" }).every(
-      (key) => key.length <= 40,
-    ),
+    Object.keys({ agent: "/root/research-checklist-integration" }).every((key) => key.length <= 40),
   );
 });
 
@@ -527,15 +462,9 @@ async function withExtension(
   const old = process.env.PI_CODING_AGENT_DIR;
   process.env.PI_CODING_AGENT_DIR = dir;
   mkdirSync(join(dir, "subagent-manager"), { recursive: true });
-  writeFileSync(
-    join(dir, "subagent-manager", "settings.json"),
-    JSON.stringify(options.settings),
-  );
+  writeFileSync(join(dir, "subagent-manager", "settings.json"), JSON.stringify(options.settings));
   if (options.prefs !== undefined)
-    writeFileSync(
-      join(dir, "pi-checklist.json"),
-      JSON.stringify(options.prefs),
-    );
+    writeFileSync(join(dir, "pi-checklist.json"), JSON.stringify(options.prefs));
   const file = installPackage(dir, "ext", {
     name: "pi-checklist",
     version: options.version ?? "3.0.0",
@@ -559,8 +488,7 @@ async function withExtension(
     setModel: async () => true,
     registerShortcut() {},
     on,
-    appendEntry: (type: string, data: unknown) =>
-      session.appendCustomEntry(type, data),
+    appendEntry: (type: string, data: unknown) => session.appendCustomEntry(type, data),
     sendMessage() {},
     ...fakePi(toolList),
   } as unknown as ExtensionAPI;
@@ -578,8 +506,7 @@ async function withExtension(
     if (old === undefined) delete process.env.PI_CODING_AGENT_DIR;
     else process.env.PI_CODING_AGENT_DIR = old;
   });
-  const start = async () =>
-    void (await hooks.get("session_start")!({ reason: "startup" }, ctx));
+  const start = async () => void (await hooks.get("session_start")!({ reason: "startup" }, ctx));
   await start();
   return {
     hooks,
@@ -588,12 +515,8 @@ async function withExtension(
     session,
     start,
     prompt: async () =>
-      (
-        await hooks.get("before_agent_start")!(
-          { systemPrompt: "Main", prompt: "Work" },
-          ctx,
-        )
-      )?.systemPrompt,
+      (await hooks.get("before_agent_start")!({ systemPrompt: "Main", prompt: "Work" }, ctx))
+        ?.systemPrompt,
   };
 }
 
@@ -601,11 +524,7 @@ test("root prompt: checklist guidance tracks live eligibility every turn", async
   const h = await withExtension(t, {
     settings: { subagentMode: "orchestration", checklistIntegration: true },
   });
-  assert.doesNotMatch(
-    (await h.prompt())!,
-    GUIDANCE,
-    "meta disabled: no guidance",
-  );
+  assert.doesNotMatch((await h.prompt())!, GUIDANCE, "meta disabled: no guidance");
   h.session.appendCustomEntry(CHECKLIST_ENTRY, snapshot(true));
   const enabled = (await h.prompt())!;
   assert.match(enabled, GUIDANCE);
@@ -666,10 +585,7 @@ test("root prompt: opportunistic gets optional wording; reseeding follows global
   assert.match(prompt, GUIDANCE);
   assert.doesNotMatch(prompt, /MUST use checklist/);
   // Cross-session write of global false is not live: the local closure keeps true until reseed.
-  writeFileSync(
-    join(h.dir, "pi-checklist.json"),
-    JSON.stringify({ metaEnabled: false }),
-  );
+  writeFileSync(join(h.dir, "pi-checklist.json"), JSON.stringify({ metaEnabled: false }));
   assert.match((await h.prompt())!, GUIDANCE);
   await h.hooks.get("session_tree")!({}, h.ctx);
   assert.doesNotMatch(
@@ -686,17 +602,8 @@ test("root prompt: opportunistic gets optional wording; reseeding follows global
 
 test("worker prompts never receive the root checklist requirement", async () => {
   const { readFileSync } = await import("node:fs");
-  const runtime = readFileSync(
-    new URL("../src/orch/runtime.ts", import.meta.url),
-    "utf8",
-  );
-  assert.doesNotMatch(
-    runtime,
-    /checklistGuidance|checklistIntegration|subagentPrompt\(/,
-  );
-  const prompt = readFileSync(
-    new URL("../src/orch/prompt.ts", import.meta.url),
-    "utf8",
-  );
+  const runtime = readFileSync(new URL("../src/orch/runtime.ts", import.meta.url), "utf8");
+  assert.doesNotMatch(runtime, /checklistGuidance|checklistIntegration|subagentPrompt\(/);
+  const prompt = readFileSync(new URL("../src/orch/prompt.ts", import.meta.url), "utf8");
   assert.match(prompt, /Root-only guidance/);
 });

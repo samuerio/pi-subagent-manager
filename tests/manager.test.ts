@@ -112,10 +112,7 @@ function fixture(extra: Partial<ManagerOptions> = {}) {
           });
         },
         steer: async (message) => {
-          assert.ok(
-            data.runs.length,
-            "initial task must be prompted before steering",
-          );
+          assert.ok(data.runs.length, "initial task must be prompted before steering");
           data.steering.push(message);
         },
         snapshot: () => data.messages,
@@ -201,10 +198,7 @@ test("relative spawns fork only their lexical parent; absolute roots stay fresh"
     drivers.get("/k/l")!.options.fork?.parentSessionFile,
     drivers.get("/k")!.driver.sessionFile,
   );
-  assert.equal(
-    drivers.get("/k/l")!.options.fork?.captured.sessionId,
-    env.captured.sessionId,
-  );
+  assert.equal(drivers.get("/k/l")!.options.fork?.captured.sessionId, env.captured.sessionId);
   await assert.rejects(
     manager.spawn("/root/worker", {
       path: "/k/forbidden",
@@ -231,11 +225,7 @@ test("pause stops without handback; completed and paused revive SAME driver", as
   assert.equal(paused.state, "paused");
   assert.equal(paused.output, undefined);
   assert.equal(manager.output(paused.path), "");
-  assert.ok(
-    events.some(
-      (event) => event.kind === "settled" && event.thread.state === "paused",
-    ),
-  );
+  assert.ok(events.some((event) => event.kind === "settled" && event.thread.state === "paused"));
   await manager.steer("/root", paused.path, "second");
   await tick();
   data.finish();
@@ -264,11 +254,7 @@ test("busy steering queues while progress stays nonfinal and goes to parent", as
   await manager.steer("/root", "worker", "more detail");
   assert.deepEqual(drivers.get("/root/worker")!.steering, ["more detail"]);
   manager.update("/root/worker", "halfway");
-  assert.ok(
-    events.some(
-      (event) => event.kind === "update" && event.recipient === "/root",
-    ),
-  );
+  assert.ok(events.some((event) => event.kind === "update" && event.recipient === "/root"));
   assert.equal(manager.get("worker").state, "running");
   await manager.shutdown();
 });
@@ -418,14 +404,8 @@ test("stop cascades but retains sessions, and children cannot wait on ancestors"
   await tick();
   drivers.get("/root/worker/finished")!.finish();
   await manager.wait("/root", "/root/worker/finished");
-  await assert.rejects(
-    manager.wait("/root/worker/child", "/root/worker"),
-    /descendants/,
-  );
-  await assert.rejects(
-    manager.stop("/root/worker", "/root/worker"),
-    /descendants/,
-  );
+  await assert.rejects(manager.wait("/root/worker/child", "/root/worker"), /descendants/);
+  await assert.rejects(manager.stop("/root/worker", "/root/worker"), /descendants/);
   assert.equal((await manager.stop("/root", "worker")).state, "stopped");
   assert.equal(manager.get("/root/worker/child").state, "stopped");
   assert.equal(manager.get("/root/worker/finished").state, "completed");
@@ -480,20 +460,12 @@ test("a user stop never records the abort rejection as an error", async () => {
     task: "work",
     wait: false,
   });
-  for (
-    let step = 0;
-    step < 50 && manager.get("/root/worker").state !== "running";
-    step++
-  )
+  for (let step = 0; step < 50 && manager.get("/root/worker").state !== "running"; step++)
     await tick();
   assert.equal(manager.get("/root/worker").state, "running");
   const stopped = await manager.stop("/root", "worker");
   assert.equal(stopped.state, "stopped");
-  assert.equal(
-    stopped.error,
-    undefined,
-    "the abort rejection is not a failure report",
-  );
+  assert.equal(stopped.error, undefined, "the abort rejection is not a failure report");
   assert.equal(stopped.output, undefined);
   await manager.shutdown();
 });
@@ -514,10 +486,7 @@ test("duplicate concurrent spawn is rejected and concurrency/depth limits apply"
       wait: false,
     }),
   ]);
-  assert.equal(
-    results.filter((result) => result.status === "fulfilled").length,
-    1,
-  );
+  assert.equal(results.filter((result) => result.status === "fulfilled").length, 1);
   await assert.rejects(
     manager.spawn("/root", {
       path: "other",
@@ -597,10 +566,7 @@ test("save/restore retains definition snapshot and reopens JSONL on resume", asy
 
   const second = fixture();
   assert.throws(
-    () =>
-      second.manager.restore([
-        { ...saved[0], view: { ...saved[0].view, parent: "/wrong" } },
-      ]),
+    () => second.manager.restore([{ ...saved[0], view: { ...saved[0].view, parent: "/wrong" } }]),
     /Invalid saved parent/,
   );
   assert.deepEqual(second.manager.list(), []); // Restore is atomic on corrupt registries.
@@ -622,41 +588,24 @@ test("save/restore retains definition snapshot and reopens JSONL on resume", asy
   );
   await tick();
   const pending = second.manager.saved();
-  const pendingChild = pending.find(
-    (thread) => thread.view.path === "/root/worker/child",
-  );
+  const pendingChild = pending.find((thread) => thread.view.path === "/root/worker/child");
   assert.ok(pendingChild);
   assert.equal(pendingChild.fork, true);
   await second.manager.shutdown();
 
   const third = fixture();
   third.manager.restore(pending);
-  await third.manager.deliver(
-    "/root/worker",
-    "child progress while parent is unopened",
-  );
-  assert.equal(
-    third.drivers.get("/root/worker")!.messages.at(-1)?.role,
-    "user",
-  );
-  assert.match(
-    JSON.stringify(third.drivers.get("/root/worker")!.messages),
-    /child progress/,
-  );
+  await third.manager.deliver("/root/worker", "child progress while parent is unopened");
+  assert.equal(third.drivers.get("/root/worker")!.messages.at(-1)?.role, "user");
+  assert.match(JSON.stringify(third.drivers.get("/root/worker")!.messages), /child progress/);
   await third.manager.transcript("/root", "worker/child");
   const restoredChild = third.drivers.get("/root/worker/child")!;
   assert.equal(restoredChild.options.sessionFile, pendingChild.view.sessionFile);
   assert.ok(restoredChild.options.fork, "restored fork replays its capture");
-  assert.equal(
-    restoredChild.options.fork.parentSessionFile,
-    pendingChild.view.sessionFile,
-  );
+  assert.equal(restoredChild.options.fork.parentSessionFile, pendingChild.view.sessionFile);
   await third.manager.steer("/root", "worker", "resume");
   await tick();
-  assert.equal(
-    third.drivers.get("/root/worker")!.options.sessionFile,
-    saved[0].view.sessionFile,
-  );
+  assert.equal(third.drivers.get("/root/worker")!.options.sessionFile, saved[0].view.sessionFile);
   await third.manager.steer("/root", "worker/child", "resume child");
   await tick();
   assert.ok(third.drivers.get("/root/worker/child")!.options.fork);
@@ -696,10 +645,7 @@ test("retained thread resumes its saved definition even after the type is remove
   assert.deepEqual(second.manager.saved()[0].definition, original);
   assert.equal(driver.options.sessionFile, snapshot[0].view.sessionFile);
   driver.finish();
-  assert.equal(
-    (await second.manager.wait("/root", "worker")).state,
-    "completed",
-  );
+  assert.equal((await second.manager.wait("/root", "worker")).state, "completed");
   await second.manager.shutdown();
 });
 
@@ -770,11 +716,7 @@ test("partial usage is live-only; final usage persists and elapsed freezes acros
   assert.equal(live.inputTokens, 11);
   assert.equal(live.costUsd, 0.01);
   assert.equal(typeof live.startedAt, "number");
-  assert.ok(
-    events.some(
-      (event) => event.kind === "metrics" && event.thread.inputTokens === 11,
-    ),
-  );
+  assert.ok(events.some((event) => event.kind === "metrics" && event.thread.inputTokens === 11));
   const persisted = manager.saved()[0].view;
   assert.equal(persisted.inputTokens, 0);
   assert.equal(persisted.costUsd, undefined);
@@ -806,10 +748,7 @@ test("partial usage is live-only; final usage persists and elapsed freezes acros
   const restored = fixture();
   restored.manager.restore(snapshot);
   await delay(20);
-  assert.equal(
-    restored.manager.get("worker").elapsedMs,
-    snapshot[0].view.elapsedMs,
-  );
+  assert.equal(restored.manager.get("worker").elapsedMs, snapshot[0].view.elapsedMs);
   assert.equal(restored.manager.get("worker").inputTokens, 21);
   assert.equal(restored.manager.get("worker").costUsd, 0.03);
   assert.equal(restored.manager.get("worker").startedAt, undefined);
@@ -840,9 +779,7 @@ test("restore defaults missing metrics to zero and resumed usage adds to saved t
           },
         }).driver,
     });
-    manager.restore([
-      saved("/root/worker", { sessionFile: "/tmp/legacy.jsonl", ...view }),
-    ]);
+    manager.restore([saved("/root/worker", { sessionFile: "/tmp/legacy.jsonl", ...view })]);
     assert.equal(manager.get("worker").inputTokens, view.inputTokens ?? 0);
     assert.equal(manager.get("worker").elapsedMs, view.elapsedMs ?? 0);
     await manager.steer("/root", "worker", "resume");
@@ -851,11 +788,7 @@ test("restore defaults missing metrics to zero and resumed usage adds to saved t
     const thread = manager.get("worker");
     assert.equal(thread.inputTokens, expected.inputTokens);
     assert.equal(thread.outputTokens, expected.outputTokens);
-    assert.ok(
-      Math.abs(
-        thread.costUsd! - (("costUsd" in view ? view.costUsd : 0) + 0.01),
-      ) < 1e-10,
-    );
+    assert.ok(Math.abs(thread.costUsd! - (("costUsd" in view ? view.costUsd : 0) + 0.01)) < 1e-10);
     assert.equal(manager.saved()[0].view.costUsd, thread.costUsd);
     assert.equal(manager.saved()[0].view.inputTokens, expected.inputTokens);
     assert.equal(thread.elapsedMs, expected.elapsedMs);
@@ -910,14 +843,10 @@ test("scoped observation attaches while starting, persists no deltas, and dispos
     wait: false,
   });
   const updates: TranscriptSnapshot[] = [];
-  const first = await manager.scope("/root").observeTranscript!(
-    "child",
-    (snapshot) => updates.push(snapshot),
+  const first = await manager.scope("/root").observeTranscript!("child", (snapshot) =>
+    updates.push(snapshot),
   );
-  const second = await manager.scope("/root").observeTranscript!(
-    "child",
-    () => {},
-  );
+  const second = await manager.scope("/root").observeTranscript!("child", () => {});
   assert.equal(first.snapshot.thread?.state, "starting");
   assert.equal(first.snapshot.generation, 0);
   assert.equal(first.snapshot.assistant, null);
@@ -964,9 +893,8 @@ test("scoped observation attaches while starting, persists no deltas, and dispos
   second.unsubscribe();
   assert.equal(detached, 1, "unsubscribe is idempotent");
   assert.equal(aborts, 0, "closing observers never aborts the worker");
-  const reopened = await manager.scope("/root").observeTranscript!(
-    "child",
-    (snapshot) => updates.push(snapshot),
+  const reopened = await manager.scope("/root").observeTranscript!("child", (snapshot) =>
+    updates.push(snapshot),
   );
   assert.equal(
     reopened.snapshot.tools[0]?.state,
@@ -990,17 +918,10 @@ test("restored transcript observation is read-only and enforces scope", async ()
     saved("/root/a", { state: "completed", sessionFile: "/tmp/a.jsonl" }),
     saved("/root/b", { state: "paused", sessionFile: "/tmp/b.jsonl" }),
   ]);
-  const observation = await manager.scope("/root").observeTranscript!(
-    "a",
-    () => {},
-  );
+  const observation = await manager.scope("/root").observeTranscript!("a", () => {});
   assert.equal(observation.snapshot.thread?.state, "completed");
   assert.equal(observation.snapshot.generation, 1);
-  assert.deepEqual(
-    drivers.get("/root/a")?.runs,
-    [],
-    "read-only loading never prompts",
-  );
+  assert.deepEqual(drivers.get("/root/a")?.runs, [], "read-only loading never prompts");
   assert.deepEqual(drivers.get("/root/a")?.steering, []);
   await assert.rejects(
     manager.scope("/root/a").observeTranscript!("/root/b", () => {}),
@@ -1207,12 +1128,8 @@ test("child diagnostics are attributed to lexical parents and exposed in agent_s
       message: "Classifier unavailable",
       source: "decisions",
     };
-    drivers
-      .get("/root/worker")!
-      .options.onEvent({ kind: "diagnostic", diagnostic });
-    assert.deepEqual(manager.scope("/root").get("worker").diagnostics, [
-      diagnostic,
-    ]);
+    drivers.get("/root/worker")!.options.onEvent({ kind: "diagnostic", diagnostic });
+    assert.deepEqual(manager.scope("/root").get("worker").diagnostics, [diagnostic]);
     const report = events.find((e) => e.kind === "diagnostic");
     assert.ok(report && report.kind === "diagnostic");
     assert.equal(report.recipient, "/root");
@@ -1227,9 +1144,7 @@ test("child diagnostics are attributed to lexical parents and exposed in agent_s
       wait: false,
     });
     await tick();
-    drivers
-      .get("/root/worker/nested")!
-      .options.onEvent({ kind: "diagnostic", diagnostic });
+    drivers.get("/root/worker/nested")!.options.onEvent({ kind: "diagnostic", diagnostic });
     const nested = events.filter((e) => e.kind === "diagnostic").at(-1)!;
     assert.ok(nested.kind === "diagnostic");
     assert.equal(nested.recipient, "/root/worker");
@@ -1248,20 +1163,14 @@ test("a spawn description is stored, persisted and survives restore", async () =
     wait: false,
   });
   await tick();
-  assert.equal(
-    first.manager.get("worker", "/root").description,
-    "Probe flaky test",
-  );
+  assert.equal(first.manager.get("worker", "/root").description, "Probe flaky test");
   const saved = first.manager.saved();
   assert.equal(saved[0]!.view.description, "Probe flaky test");
   await first.manager.shutdown();
 
   const second = fixture();
   second.manager.restore(saved);
-  assert.equal(
-    second.manager.get("worker", "/root").description,
-    "Probe flaky test",
-  );
+  assert.equal(second.manager.get("worker", "/root").description, "Probe flaky test");
   await second.manager.shutdown();
 });
 
@@ -1281,11 +1190,7 @@ test("onStart fires synchronously with the canonical view before a blocking wait
     task: "do work",
     onStart: (view) => seen.push(view.path),
   });
-  assert.deepEqual(
-    seen,
-    ["/root/worker"],
-    "onStart runs before the blocking wait resolves",
-  );
+  assert.deepEqual(seen, ["/root/worker"], "onStart runs before the blocking wait resolves");
   await tick();
   const data = drivers.get("/root/worker");
   assert.ok(data, "driver exists once startup registers it");
@@ -1313,7 +1218,12 @@ test("non-root callers may spawn only their immediate children", async () => {
   // /root may nest under an existing thread when a non-root caller cannot.
   await manager.spawn("/root", { path: "k", type: "worker", task: "intermediate", wait: false });
   await tick();
-  await manager.spawn("/root", { path: "/root/k/leaf", type: "worker", task: "root nests", wait: false });
+  await manager.spawn("/root", {
+    path: "/root/k/leaf",
+    type: "worker",
+    task: "root nests",
+    wait: false,
+  });
   await tick();
   await manager.shutdown();
 });

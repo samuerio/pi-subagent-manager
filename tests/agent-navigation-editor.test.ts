@@ -58,27 +58,22 @@ function setup(
   let opens = 0;
   let collapses = 0;
   let expands = 0;
-  const editor = new AgentNavigationEditor(
-    new TuiMainScreen(new FakeTerminal()),
-    theme,
-    keys,
-    {
-      openTree: () => {
-        opens++;
-      },
-      canOpen: () => true,
-      collapseWidget: () => {
-        collapses++;
-      },
-      canCollapse: () => true,
-      expandWidget: () => {
-        expands++;
-      },
-      canExpand: () => false,
-      generation: () => 1,
-      ...options,
+  const editor = new AgentNavigationEditor(new TuiMainScreen(new FakeTerminal()), theme, keys, {
+    openTree: () => {
+      opens++;
     },
-  );
+    canOpen: () => true,
+    collapseWidget: () => {
+      collapses++;
+    },
+    canCollapse: () => true,
+    expandWidget: () => {
+      expands++;
+    },
+    canExpand: () => false,
+    generation: () => 1,
+    ...options,
+  });
   editor.focused = true;
   editor.render(80);
   return {
@@ -107,11 +102,7 @@ test("Left opens at the beginning of the draft after stock dispatch, preserving 
 });
 
 test("Left moves normally inside single, multiline, and wrapped drafts; reaching start does not open", async () => {
-  for (const draft of [
-    "abc",
-    "one\ntwo",
-    "a long line that wraps onto several visual rows",
-  ]) {
+  for (const draft of ["abc", "one\ntwo", "a long line that wraps onto several visual rows"]) {
     const { editor, opens } = setup();
     editor.setText(draft);
     editor.render(12);
@@ -162,8 +153,7 @@ test("only physical unmodified Left opens, and configured conflicts retain prece
     assert.equal(opens(), 0, JSON.stringify(bindings));
   }
   const { editor, opens } = setup();
-  for (const input of ["\x02", "\x1b[1;5D", "\x1b[1;3D", "\x1b[1;2D"])
-    editor.handleInput(input);
+  for (const input of ["\x02", "\x1b[1;5D", "\x1b[1;3D", "\x1b[1;2D"]) editor.handleInput(input);
   await settle();
   assert.equal(opens(), 0);
   editor.handleInput(LEFT);
@@ -277,10 +267,7 @@ test("queued transitions revalidate generation, focus, ownership, draft, cursor,
   ]) {
     let generation = 1;
     let allowed = true;
-    const { editor, opens } = setup(
-      {},
-      { generation: () => generation, canOpen: () => allowed },
-    );
+    const { editor, opens } = setup({}, { generation: () => generation, canOpen: () => allowed });
     editor.setText("draft");
     editor.handleInput(HOME);
     editor.handleInput(LEFT);
@@ -321,10 +308,7 @@ test("navigation failures report errors and release ownership", async () => {
 
 test("startup history hydration and replacement history preserve intentional repeated prompts", () => {
   for (const startup of [true, false]) {
-    const { editor } = setup(
-      {},
-      startup ? {} : { initialHistory: ["oldest", "newest"] },
-    );
+    const { editor } = setup({}, startup ? {} : { initialHistory: ["oldest", "newest"] });
     if (startup) {
       editor.addToHistory("oldest");
       editor.addToHistory("newest");
@@ -359,9 +343,7 @@ test("openTree runs in the validated microtask", async () => {
 
 test("global keybinding conflicts disable navigation", async () => {
   const { editor, opens } = setup();
-  setKeybindings(
-    new KeybindingsManager({ "tui.editor.deleteCharForward": "left" }),
-  );
+  setKeybindings(new KeybindingsManager({ "tui.editor.deleteCharForward": "left" }));
   editor.handleInput(LEFT);
   await settle();
   assert.equal(opens(), 0);
@@ -408,10 +390,7 @@ test("Left expansion is rechecked: it never falls through to the tree when it go
 });
 
 test("Left without an expand step (minimal setting) opens the tree directly", async () => {
-  const { editor, opens, expands } = setup(
-    {},
-    { expandWidget: undefined, canExpand: undefined },
-  );
+  const { editor, opens, expands } = setup({}, { expandWidget: undefined, canExpand: undefined });
   editor.handleInput(LEFT);
   await settle();
   assert.equal(opens(), 1);
@@ -419,14 +398,7 @@ test("Left without an expand step (minimal setting) opens the tree directly", as
 });
 
 test("Right collapses at the end of the draft after stock dispatch without changing it", async () => {
-  for (const draft of [
-    "",
-    "unfinished",
-    "one\ntwo",
-    "one\n",
-    "🦀 café",
-    "a".repeat(150),
-  ]) {
+  for (const draft of ["", "unfinished", "one\ntwo", "one\n", "🦀 café", "a".repeat(150)]) {
     const { editor, collapses, opens } = setup();
     editor.setText(draft);
     const cursor = editor.getCursor();
@@ -452,17 +424,11 @@ test("Right moves normally and never collapses just by reaching the end", async 
   editor.handleInput(END);
   editor.handleInput(RIGHT);
   await settle();
-  assert.equal(
-    collapses(),
-    0,
-    "end of an earlier line is not end of the draft",
-  );
+  assert.equal(collapses(), 0, "end of an earlier line is not end of the draft");
 });
 
 test("Right respects shortcuts, remappings, focus, paste, jumps and autocomplete", async () => {
-  const cases: Array<
-    [KeybindingsConfig, (editor: AgentNavigationEditor) => void]
-  > = [
+  const cases: Array<[KeybindingsConfig, (editor: AgentNavigationEditor) => void]> = [
     [{ "tui.editor.cursorRight": "ctrl+f" }, () => {}],
     [{ "tui.editor.deleteCharForward": "right" }, () => {}],
     [
@@ -504,9 +470,7 @@ test("Right respects shortcuts, remappings, focus, paste, jumps and autocomplete
     assert.equal(collapses(), 0, `case ${index}`);
   }
   const { editor, collapses } = setup();
-  setKeybindings(
-    new KeybindingsManager({ "tui.editor.deleteCharForward": "right" }),
-  );
+  setKeybindings(new KeybindingsManager({ "tui.editor.deleteCharForward": "right" }));
   editor.handleInput(RIGHT);
   await settle();
   assert.equal(collapses(), 0);
@@ -624,7 +588,5 @@ test("replaceHistory rebuilds the list newest-first without touching the draft",
   nav.navigateHistory(1);
   assert.equal(editor.getText(), "draft");
   editor.replaceHistory(["fresh"]);
-  assert.deepEqual((editor as unknown as { history: string[] }).history, [
-    "fresh",
-  ]);
+  assert.deepEqual((editor as unknown as { history: string[] }).history, ["fresh"]);
 });

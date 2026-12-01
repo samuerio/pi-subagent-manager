@@ -62,12 +62,10 @@ export function createLiveThrottler(options: {
       if (
         latest &&
         (snapshot.generation < latest.generation ||
-          (snapshot.generation === latest.generation &&
-            snapshot.revision < latest.revision))
+          (snapshot.generation === latest.generation && snapshot.revision < latest.revision))
       )
         return;
-      if (latest && snapshot.generation !== latest.generation)
-        fingerprint = undefined;
+      if (latest && snapshot.generation !== latest.generation) fingerprint = undefined;
       latest = snapshot;
       const next = fingerprintOf(snapshot);
       if (next === fingerprint) return;

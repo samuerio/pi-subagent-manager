@@ -94,18 +94,13 @@ test("collectUserPromptsFromEntries keeps only user messages with text", () => {
 });
 
 test("buildHistoryList sorts by timestamp, dedupes and caps", () => {
-  const merged = buildHistoryList(
-    [entry("b", 2), entry("c", 9)],
-    [entry("c", 9), entry("a", 1)],
-  );
+  const merged = buildHistoryList([entry("b", 2), entry("c", 9)], [entry("c", 9), entry("a", 1)]);
   assert.deepEqual(
     merged.map((p) => p.text),
     ["a", "b", "c"],
   );
   const flooded = buildHistoryList(
-    Array.from({ length: MAX_HISTORY_ENTRIES + 20 }, (_, i) =>
-      entry(`p${i}`, i),
-    ),
+    Array.from({ length: MAX_HISTORY_ENTRIES + 20 }, (_, i) => entry(`p${i}`, i)),
     [],
   );
   assert.equal(flooded.length, MAX_HISTORY_ENTRIES);

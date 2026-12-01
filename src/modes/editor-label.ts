@@ -40,10 +40,7 @@ export function decorateEditorTopBorder(input: EditorLabelInput): string[] {
   // Pi hands back a readonly render result; only the top border is rewritten.
   const lines = [...input.lines];
   // Mode names come from modes.json, which may be edited by hand or by an agent.
-  const label = stripTerminalSequences(input.label).replace(
-    /[\x00-\x1f\x7f-\x9f]/g,
-    " ",
-  );
+  const label = stripTerminalSequences(input.label).replace(/[\x00-\x1f\x7f-\x9f]/g, " ");
   const topPlain = stripAnsi(lines[0] ?? "");
 
   // If the editor is scrolled, the built-in editor renders a scroll indicator
@@ -70,11 +67,7 @@ export function decorateEditorTopBorder(input: EditorLabelInput): string[] {
   const minRightBorder = 1; // keep at least one border cell on the right
   const maxLabelLen = Math.max(
     0,
-    width -
-      prefix.length -
-      labelLeftSpace.length -
-      labelRightSpace.length -
-      minRightBorder,
+    width - prefix.length - labelLeftSpace.length - labelRightSpace.length - minRightBorder,
   );
   if (maxLabelLen <= 0) return lines;
 
@@ -108,9 +101,7 @@ export function decorateEditorTopBorder(input: EditorLabelInput): string[] {
   if (remaining < 0) return lines;
 
   const right = "─".repeat(Math.max(0, remaining));
-  const coloredLabel = labelParts
-    .map((part) => (part.text ? part.color(part.text) : ""))
-    .join("");
+  const coloredLabel = labelParts.map((part) => (part.text ? part.color(part.text) : "")).join("");
   lines[0] =
     borderColor(prefix) +
     (labelLeftSpace ? labelColor(labelLeftSpace) : "") +

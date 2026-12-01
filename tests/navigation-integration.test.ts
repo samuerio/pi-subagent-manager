@@ -9,11 +9,7 @@ import {
   type ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
 import { KeybindingsManager } from "../node_modules/@earendil-works/pi-coding-agent/dist/core/keybindings.js";
-import {
-  setKeybindings,
-  TuiMainScreen,
-  type Terminal,
-} from "@earendil-works/pi-tui";
+import { setKeybindings, TuiMainScreen, type Terminal } from "@earendil-works/pi-tui";
 import piSubagent from "../src/index.ts";
 import {
   DEFAULT_MANAGER_SETTINGS,
@@ -49,10 +45,7 @@ class FakeTerminal implements Terminal {
   setProgramStatus() {}
 }
 const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
-const thread = (
-  state: ThreadView["state"],
-  path = "/root/worker",
-): ThreadView => ({
+const thread = (state: ThreadView["state"], path = "/root/worker"): ThreadView => ({
   path,
   parent: "/root",
   owner: "/root",
@@ -98,17 +91,11 @@ async function fixture(
       settings: {
         ...DEFAULT_MANAGER_SETTINGS,
         widgetMode: options.widgetMode ?? DEFAULT_MANAGER_SETTINGS.widgetMode,
-        nerdFontIcons:
-          options.nerdFontIcons ?? DEFAULT_MANAGER_SETTINGS.nerdFontIcons,
-        loaderStyle:
-          options.loaderStyle ?? DEFAULT_MANAGER_SETTINGS.loaderStyle,
+        nerdFontIcons: options.nerdFontIcons ?? DEFAULT_MANAGER_SETTINGS.nerdFontIcons,
+        loaderStyle: options.loaderStyle ?? DEFAULT_MANAGER_SETTINGS.loaderStyle,
       },
     });
-  const list = mock.method(
-    ThreadManager.prototype,
-    "list",
-    () => options.threads ?? [],
-  );
+  const list = mock.method(ThreadManager.prototype, "list", () => options.threads ?? []);
   const { hooks, on } = createHookRegistry();
   const sessionManager = SessionManager.inMemory(cwd);
   sessionManager.appendMessage({
@@ -152,8 +139,7 @@ async function fixture(
     setThinkingLevel() {},
     setModel: async () => true,
     registerShortcut() {},
-    appendEntry: (type: string, data: unknown) =>
-      sessionManager.appendCustomEntry(type, data),
+    appendEntry: (type: string, data: unknown) => sessionManager.appendCustomEntry(type, data),
     sendMessage() {},
   } as unknown as ExtensionAPI;
   const ctx = {
@@ -172,8 +158,7 @@ async function fixture(
       notify() {},
       custom: driver.custom,
       getEditorText: () => options.draft ?? "",
-      getEditorComponent: () =>
-        options.competingEditor ? () => ({}) : undefined,
+      getEditorComponent: () => (options.competingEditor ? () => ({}) : undefined),
       setEditorComponent(factory: Function) {
         installations++;
         editor = factory(
@@ -197,10 +182,7 @@ async function fixture(
   } as unknown as ExtensionContext;
   try {
     piSubagent(pi);
-    await hooks.get("session_start")!(
-      { reason: options.reason ?? "resume" },
-      ctx,
-    );
+    await hooks.get("session_start")!({ reason: options.reason ?? "resume" }, ctx);
     await run({
       editor: () => editor,
       installations: () => installations,
@@ -231,16 +213,10 @@ test("root passes the persisted loader family to widgets, tree command and brows
           AGENT_LOADERS[loaderStyle].frames.some((glyph) =>
             text.includes(`${glyph} ${icon} worker`),
           );
-        assert.ok(
-          hasLabel(widget().join("\n")),
-          `widget family ${loaderStyle}`,
-        );
+        assert.ok(hasLabel(widget().join("\n")), `widget family ${loaderStyle}`);
         driver.onChild = (component) => {
           assert.ok(component instanceof StatusDialog);
-          assert.ok(
-            hasLabel(component.render(120).join("\n")),
-            `browser family ${loaderStyle}`,
-          );
+          assert.ok(hasLabel(component.render(120).join("\n")), `browser family ${loaderStyle}`);
           component.handleInput("\x1b");
           return true;
         };
@@ -279,11 +255,7 @@ test("root installs the public editor and command/gesture use the same tree with
       assert.equal(driver.stats.outerOpens, 2);
       main.setText("");
       main.handleInput("\x1b[A");
-      assert.equal(
-        main.getText(),
-        "old prompt",
-        "resumed session history is hydrated",
-      );
+      assert.equal(main.getText(), "old prompt", "resumed session history is hydrated");
     },
     { threads: [thread("running")] },
   );
@@ -334,9 +306,9 @@ test("Left opens only for live subagents, while the tree command always remains 
         const idleCases = [
           [],
           [thread("running", "/root")],
-          ...(["paused", "completed", "failed", "stopped"] as const).map(
-            (state) => [thread(state)],
-          ),
+          ...(["paused", "completed", "failed", "stopped"] as const).map((state) => [
+            thread(state),
+          ]),
         ];
         for (const idle of idleCases) {
           threads.splice(0, threads.length, ...idle);
@@ -347,32 +319,15 @@ test("Left opens only for live subagents, while the tree command always remains 
           assert.equal(main.getText(), text);
           assert.deepEqual(main.getCursor(), cursor);
           await command.handler("tree", ctx);
-          assert.equal(
-            driver.stats.outerOpens,
-            opens + 1,
-            "explicit command ignores activity",
-          );
+          assert.equal(driver.stats.outerOpens, opens + 1, "explicit command ignores activity");
         }
         for (const state of ["starting", "running"] as const) {
-          for (const path of [
-            "/root/worker",
-            "/root/parent/child",
-            "/independent",
-          ]) {
-            threads.splice(
-              0,
-              threads.length,
-              thread("completed"),
-              thread(state, path),
-            );
+          for (const path of ["/root/worker", "/root/parent/child", "/independent"]) {
+            threads.splice(0, threads.length, thread("completed"), thread(state, path));
             const opens = driver.stats.outerOpens;
             main.handleInput("\x1b[D");
             await settle();
-            assert.equal(
-              driver.stats.outerOpens,
-              opens + 1,
-              `${path}: ${state}`,
-            );
+            assert.equal(driver.stats.outerOpens, opens + 1, `${path}: ${state}`);
             assert.equal(main.getText(), text);
             assert.deepEqual(main.getCursor(), cursor);
           }
@@ -403,10 +358,7 @@ for (const widgetMode of ["full", "minimal"] as const) {
     await fixture(
       async ({ widget, hooks, ctx, command }) => {
         await hooks.get("agent_start")!({}, ctx);
-        assert.doesNotMatch(
-          widget().join("\n"),
-          /completed|failed|stopped|1 paused|\/root\/old/,
-        );
+        assert.doesNotMatch(widget().join("\n"), /completed|failed|stopped|1 paused|\/root\/old/);
         if (widgetMode === "full") {
           assert.match(widget().join("\n"), /\/root\/live/);
           assert.match(widget().join("\n"), /\/root\/starting/);
@@ -416,16 +368,12 @@ for (const widgetMode of ["full", "minimal"] as const) {
         await command.handler("reload", ctx);
         await hooks.get("agent_end")!({}, ctx);
         await hooks.get("agent_start")!({}, ctx);
-        assert.doesNotMatch(
-          widget().join("\n"),
-          /completed|failed|stopped|1 paused|\/root\/old/,
-        );
+        assert.doesNotMatch(widget().join("\n"), /completed|failed|stopped|1 paused|\/root\/old/);
 
         // Simulate the starting-state change emitted when agent_steer resumes /root/old.
         threads[0]!.state = "starting";
         await command.handler("reload", ctx);
-        if (widgetMode === "full")
-          assert.match(widget().join("\n"), /\/root\/old/);
+        if (widgetMode === "full") assert.match(widget().join("\n"), /\/root\/old/);
         else assert.match(widget()[0]!, /3 running/);
         threads[0]!.state = "completed";
         threads[4]!.state = "completed";
@@ -441,13 +389,9 @@ for (const widgetMode of ["full", "minimal"] as const) {
         assert.deepEqual(widget(), []);
         threads.push(thread("running", "/root/new"));
         await command.handler("reload", ctx);
-        if (widgetMode === "full")
-          assert.match(widget().join("\n"), /\/root\/new/);
+        if (widgetMode === "full") assert.match(widget().join("\n"), /\/root\/new/);
         else assert.match(widget()[0]!, /1 running/);
-        assert.doesNotMatch(
-          widget().join("\n"),
-          /completed|failed|stopped|1 paused|\/root\/old/,
-        );
+        assert.doesNotMatch(widget().join("\n"), /completed|failed|stopped|1 paused|\/root\/old/);
       },
       { threads, widgetMode },
     );
@@ -476,16 +420,8 @@ test("Right collapses for this session only, preserves Left entry and never save
 
       await hooks.get("agent_start")!({}, ctx);
       await hooks.get("session_tree")!({}, ctx);
-      assert.equal(
-        widget().length,
-        1,
-        "refresh, new turns and tree rebuilds preserve collapse",
-      );
-      assert.doesNotMatch(
-        widget()[0]!,
-        /paused/,
-        "old paused agents stay hidden",
-      );
+      assert.equal(widget().length, 1, "refresh, new turns and tree rebuilds preserve collapse");
+      assert.doesNotMatch(widget()[0]!, /paused/, "old paused agents stay hidden");
 
       threads[0]!.state = "completed";
       await hooks.get("agent_end")!({}, ctx);
@@ -495,10 +431,7 @@ test("Right collapses for this session only, preserves Left entry and never save
       assert.equal(widget().length, 1, "resuming an agent keeps the override");
 
       await hooks.get("session_start")!({ reason: "resume" }, ctx);
-      assert.ok(
-        widget().length > 1,
-        "replacing the session restores the configured full mode",
-      );
+      assert.ok(widget().length > 1, "replacing the session restores the configured full mode");
       assert.equal(configuredMode(), "full");
       assert.equal(existsSync(settingsFile), false);
     },
@@ -527,11 +460,7 @@ test("full setting walks tree ← full ← minimal with Left/Right, one step at 
       main.handleInput(RIGHT); // full → minimal
       await settle();
       assert.equal(widget().length, 1);
-      assert.match(
-        widget()[0]!,
-        /← expand/,
-        "collapsed line advertises the next Left step",
-      );
+      assert.match(widget()[0]!, /← expand/, "collapsed line advertises the next Left step");
       assert.equal(driver.stats.outerOpens, 0);
 
       main.handleInput(RIGHT); // minimal is the right boundary
@@ -546,11 +475,7 @@ test("full setting walks tree ← full ← minimal with Left/Right, one step at 
       main.handleInput(LEFT); // full → tree
       await settle();
       assert.equal(driver.stats.outerOpens, 1);
-      assert.equal(
-        widget().length,
-        full,
-        "tree → full returns to the full widget",
-      );
+      assert.equal(widget().length, full, "tree → full returns to the full widget");
 
       main.handleInput(RIGHT);
       await settle();
@@ -667,11 +592,7 @@ test("non-TUI contexts and existing editors leave the custom-editor slot untouch
       assert.equal(installations(), 0);
       if (options.mode === undefined && options.hasUI !== false) {
         await command.handler("tree", ctx);
-        assert.equal(
-          driver.stats.outerOpens,
-          1,
-          "existing editors retain command navigation",
-        );
+        assert.equal(driver.stats.outerOpens, 1, "existing editors retain command navigation");
       }
     }, options);
   }

@@ -24,15 +24,9 @@ const answer = (text: string): AssistantMessage => ({
     cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
   },
 });
-const toolUse = (
-  id: string,
-  name: string,
-  args: Record<string, unknown>,
-): AssistantMessage => ({
+const toolUse = (id: string, name: string, args: Record<string, unknown>): AssistantMessage => ({
   ...answer(""),
-  content: [
-    { type: "toolCall", id, name, arguments: args },
-  ] as AssistantMessage["content"],
+  content: [{ type: "toolCall", id, name, arguments: args }] as AssistantMessage["content"],
   stopReason: "toolUse",
 });
 const offlineAgent = testSpec("offline", {
@@ -69,18 +63,9 @@ test(
           },
         );
         assert.equal(final.state, "completed");
-        assert.ok(
-          !("recentCalls" in final),
-          "live fields never leak into the settled result",
-        );
-        assert.ok(
-          !("assistantPreview" in final),
-          "live fields never leak into the settled result",
-        );
-        assert.ok(
-          partials.length > 0,
-          "a foreground spawn streams at least one live update",
-        );
+        assert.ok(!("recentCalls" in final), "live fields never leak into the settled result");
+        assert.ok(!("assistantPreview" in final), "live fields never leak into the settled result");
+        assert.ok(partials.length > 0, "a foreground spawn streams at least one live update");
         assert.ok(
           partials.some(
             (partial) =>
@@ -117,27 +102,19 @@ test(
         const root = SessionManager.create(cwd, path.join(cwd, "parents"));
         const session = await open(root);
         // Foreground: the streaming path must forward the model-provided label.
-        const foreground = await tool<SpawnLiveDetails>(
-          session,
-          "offline_spawn",
-          {
-            description: "Foreground label",
-            path: "fg",
-            task: "Pause until more input",
-          },
-        );
+        const foreground = await tool<SpawnLiveDetails>(session, "offline_spawn", {
+          description: "Foreground label",
+          path: "fg",
+          task: "Pause until more input",
+        });
         assert.equal(foreground.description, "Foreground label");
         // Detached: the single-shot path forwards it too.
-        const detached = await tool<SpawnLiveDetails>(
-          session,
-          "offline_spawn",
-          {
-            description: "Detached label",
-            path: "detached",
-            task: "Work in the background",
-            wait: false,
-          },
-        );
+        const detached = await tool<SpawnLiveDetails>(session, "offline_spawn", {
+          description: "Detached label",
+          path: "detached",
+          task: "Work in the background",
+          wait: false,
+        });
         assert.equal(detached.description, "Detached label");
         await close(session);
       },

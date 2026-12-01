@@ -53,9 +53,7 @@ function fixture(driverOutput = OUTPUT) {
       undefined as never,
       undefined as never,
     );
-    return JSON.parse(
-      (returned.content[0] as { type: string; text: string }).text,
-    ) as Page;
+    return JSON.parse((returned.content[0] as { type: string; text: string }).text) as Page;
   };
   const spawnCompleted = async () => {
     const waiting = manager.spawn("/root", {
@@ -105,10 +103,7 @@ test("agent_output reports an overshooting offset in the page body", async () =>
   const past = await call({ path: "worker", offset: 45210 });
   assert.equal(past.nextOffset, null);
   assert.equal(past.totalCharacters, 20000);
-  assert.match(
-    past.text,
-    /\(no content at offset 45210; the output is 20000 characters\)/,
-  );
+  assert.match(past.text, /\(no content at offset 45210; the output is 20000 characters\)/);
 
   await manager.shutdown();
 });
@@ -145,10 +140,7 @@ test("agent_output explains an empty output instead of a blank page", async () =
   const empty = await call({ path: "worker" });
   assert.equal(empty.totalCharacters, 0);
   assert.equal(empty.nextOffset, null);
-  assert.equal(
-    empty.text,
-    "(no content available; the thread may be paused or its output empty)",
-  );
+  assert.equal(empty.text, "(no content available; the thread may be paused or its output empty)");
 
   const overshoot = await call({ path: "worker", offset: 5 });
   assert.equal(

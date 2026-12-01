@@ -4,14 +4,8 @@ import {
   diagnosticAgentText,
 } from "./orch/diagnostics.ts";
 import { randomUUID } from "node:crypto";
-import {
-  buildSessionContext,
-  getAgentDir,
-} from "@earendil-works/pi-coding-agent";
-import type {
-  ExtensionAPI,
-  ExtensionContext,
-} from "@earendil-works/pi-coding-agent";
+import { buildSessionContext, getAgentDir } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { fuzzyFilter } from "@earendil-works/pi-tui";
 import { ThreadManager } from "./orch/manager.ts";
 import { loadManagerSettings } from "./prefs/settings.ts";
@@ -37,19 +31,12 @@ import {
 } from "./orch/housekeeping.ts";
 import { createInheritedToolSource } from "./orch/inherited-tools.ts";
 import { subagentPrompt } from "./orch/prompt.ts";
-import {
-  ChecklistMetaMirror,
-  checklistStatus,
-} from "./orch/checklist-integration.ts";
+import { ChecklistMetaMirror, checklistStatus } from "./orch/checklist-integration.ts";
 import { agentTools } from "./orch/tools.ts";
 import { OUTPUT_PREVIEW_CHARS, truncationNote, type ThreadEvent } from "./types.ts";
 import { updateWidget } from "./ui/ui.ts";
 import { canOpenDialog, dialogMenu } from "./ui/dialog.ts";
-import {
-  getAgentSpec,
-  isAgentSpecName,
-  listAgentSpecs,
-} from "./agents/specs.ts";
+import { getAgentSpec, isAgentSpecName, listAgentSpecs } from "./agents/specs.ts";
 import { readRegistry, RegistryWriter } from "./orch/registry.ts";
 
 const ROOT_MAILBOX_ENTRY = "pi-subagent:root-mailbox:v1";
@@ -67,8 +54,7 @@ type RootNotification = {
 export default function piSubagent(pi: ExtensionAPI): void {
   let capabilityActive = true;
   pi.events.on(CAPABILITY_PROBE_CHANNEL, (payload) => {
-    if (capabilityActive && limits.subagentMode !== "off")
-      respondDiagnosticCapability(payload);
+    if (capabilityActive && limits.subagentMode !== "off") respondDiagnosticCapability(payload);
   });
   let context: ExtensionContext | undefined;
   const inheritedTools = createInheritedToolSource(pi);
@@ -86,9 +72,11 @@ export default function piSubagent(pi: ExtensionAPI): void {
       limits.housekeepingModel !== "" &&
       context !== undefined &&
       resolveHousekeepingModel(context, limits.housekeepingModel) !== undefined,
-    complete: createHousekeepingCompleter(() => context, () => limits.housekeepingModel),
-    apply: (path, run, summary) =>
-      manager?.setSummary(path, run, summary) ?? false,
+    complete: createHousekeepingCompleter(
+      () => context,
+      () => limits.housekeepingModel,
+    ),
+    apply: (path, run, summary) => manager?.setSummary(path, run, summary) ?? false,
     clear: (path, run) => void manager?.clearSummary(path, run),
     onFailure: (message) =>
       context?.ui.notify(
@@ -149,9 +137,7 @@ export default function piSubagent(pi: ExtensionAPI): void {
   let borderColorWarned = false;
   // /mode command + ctrl+shift+m / ctrl+space shortcuts.
   modes.registerUi(pi);
-  let navigationEditorFactory: Parameters<
-    ExtensionContext["ui"]["setEditorComponent"]
-  >[0];
+  let navigationEditorFactory: Parameters<ExtensionContext["ui"]["setEditorComponent"]>[0];
   let navigationGeneration = 0;
   const closeNavigation = (disposeEditor = false) => {
     navigationGeneration++;
@@ -161,32 +147,27 @@ export default function piSubagent(pi: ExtensionAPI): void {
       navigationEditor = undefined;
     }
   };
-  const installNavigationEditor = (
-    ctx: ExtensionContext,
-    seedHistory: boolean,
-  ): boolean => {
+  const installNavigationEditor = (ctx: ExtensionContext, seedHistory: boolean): boolean => {
     // Pi has one custom-editor slot: do not replace another integration.
-    if (!ctx.hasUI || ctx.mode !== "tui" || !ctx.ui.setEditorComponent)
-      return false;
+    if (!ctx.hasUI || ctx.mode !== "tui" || !ctx.ui.setEditorComponent) return false;
     const existingFactory = ctx.ui.getEditorComponent?.();
-    if (existingFactory && existingFactory !== navigationEditorFactory)
-      return false;
+    if (existingFactory && existingFactory !== navigationEditorFactory) return false;
     // The host only transfers raw text, not cursor/undo/expanded-paste state.
     if (ctx.ui.getEditorText?.()) return false;
-    const history = buildSessionContext(
-      ctx.sessionManager.getBranch(),
-    ).messages.flatMap((message) => {
-      if (message.role !== "user") return [];
-      const content = message.content;
-      return [
-        typeof content === "string"
-          ? content
-          : content
-              .filter((block) => block.type === "text")
-              .map((block) => block.text)
-              .join(""),
-      ];
-    });
+    const history = buildSessionContext(ctx.sessionManager.getBranch()).messages.flatMap(
+      (message) => {
+        if (message.role !== "user") return [];
+        const content = message.content;
+        return [
+          typeof content === "string"
+            ? content
+            : content
+                .filter((block) => block.type === "text")
+                .map((block) => block.text)
+                .join(""),
+        ];
+      },
+    );
     navigationEditorFactory = (tui, theme, keys) => {
       const editor = new AgentNavigationEditor(tui, theme, keys, {
         // Initial startup hydrates after session_start; replacement editors do not.
@@ -194,8 +175,7 @@ export default function piSubagent(pi: ExtensionAPI): void {
         generation: () => navigationGeneration,
         // modes.json surface: label in the border, mode/bash-aware border color.
         modeLabelProvider: () => modes.currentModeName,
-        modeLabelColor: (text) =>
-          (context?.ui.theme ?? ctx.ui.theme).fg("dim", text),
+        modeLabelColor: (text) => (context?.ui.theme ?? ctx.ui.theme).fg("dim", text),
         borderColorProvider: (_label, isBashMode) => {
           // Read the theme live so a runtime theme switch is not frozen out.
           const theme = context?.ui.theme ?? ctx.ui.theme;
@@ -263,10 +243,7 @@ export default function piSubagent(pi: ExtensionAPI): void {
           if (context) refreshWidget(context);
         },
         onError: (error) =>
-          context?.ui.notify(
-            error instanceof Error ? error.message : String(error),
-            "error",
-          ),
+          context?.ui.notify(error instanceof Error ? error.message : String(error), "error"),
       });
       navigationEditor = editor;
       return editor;
@@ -293,9 +270,7 @@ export default function piSubagent(pi: ExtensionAPI): void {
     // Own cancel token: bumping the shared navigationGeneration would cancel a
     // direction-key navigation the user queued between keystroke and microtask.
     const editor = navigationEditor;
-    const currentPrompts = collectUserPromptsFromEntries(
-      ctx.sessionManager.getBranch(),
-    );
+    const currentPrompts = collectUserPromptsFromEntries(ctx.sessionManager.getBranch());
     const immediate = buildHistoryList(currentPrompts, []);
     const previous = await loadPromptHistoryForCwd(
       ctx.cwd,
@@ -306,14 +281,9 @@ export default function piSubagent(pi: ExtensionAPI): void {
     if (historiesMatch(merged, immediate)) return;
     navigationEditor.replaceHistory(merged.map((entry) => entry.text));
   };
-  const registryWriter = new RegistryWriter((customType, data) =>
-    pi.appendEntry(customType, data),
-  );
+  const registryWriter = new RegistryWriter((customType, data) => pi.appendEntry(customType, data));
   const requireManager = () => {
-    if (!manager)
-      throw new Error(
-        "Subagent threads are not initialized; start a Pi session first",
-      );
+    if (!manager) throw new Error("Subagent threads are not initialized; start a Pi session first");
     return manager;
   };
   const widgetThreads = () =>
@@ -331,10 +301,7 @@ export default function piSubagent(pi: ExtensionAPI): void {
   };
   const persist = () => {
     if (!manager) return;
-    registryWriter.write(
-      requireContext().sessionManager.getSessionId(),
-      manager.saved(),
-    );
+    registryWriter.write(requireContext().sessionManager.getSessionId(), manager.saved());
   };
   const warnDelivery = (error: unknown) => {
     if (limits.subagentMode === "off") return;
@@ -363,24 +330,15 @@ export default function piSubagent(pi: ExtensionAPI): void {
     const entries = ctx.sessionManager.getBranch();
     const summarized = new Set(
       entries.flatMap((entry) => {
-        if (
-          entry.type !== "custom_message" ||
-          entry.customType !== ROOT_SUMMARY_MESSAGE
-        )
-          return [];
-        const ids = (entry.details as { mailboxIds?: unknown } | undefined)
-          ?.mailboxIds;
-        return Array.isArray(ids)
-          ? ids.filter((id): id is string => typeof id === "string")
-          : [];
+        if (entry.type !== "custom_message" || entry.customType !== ROOT_SUMMARY_MESSAGE) return [];
+        const ids = (entry.details as { mailboxIds?: unknown } | undefined)?.mailboxIds;
+        return Array.isArray(ids) ? ids.filter((id): id is string => typeof id === "string") : [];
       }),
     );
     return entries.flatMap((entry) => {
-      if (entry.type !== "custom" || entry.customType !== ROOT_MAILBOX_ENTRY)
-        return [];
+      if (entry.type !== "custom" || entry.customType !== ROOT_MAILBOX_ENTRY) return [];
       const notification = entry.data as RootNotification | undefined;
-      return notification?.rootSessionId ===
-        ctx.sessionManager.getSessionId() &&
+      return notification?.rootSessionId === ctx.sessionManager.getSessionId() &&
         notification.finalRecap === true &&
         typeof notification.content === "string" &&
         typeof notification.details?.mailboxId === "string" &&
@@ -393,19 +351,13 @@ export default function piSubagent(pi: ExtensionAPI): void {
     const entries = ctx.sessionManager.getBranch();
     const delivered = new Set(
       entries.flatMap((entry) => {
-        if (
-          entry.type !== "custom_message" ||
-          entry.customType !== "pi-subagent:update"
-        )
-          return [];
-        const id = (entry.details as { mailboxId?: unknown } | undefined)
-          ?.mailboxId;
+        if (entry.type !== "custom_message" || entry.customType !== "pi-subagent:update") return [];
+        const id = (entry.details as { mailboxId?: unknown } | undefined)?.mailboxId;
         return typeof id === "string" ? [id] : [];
       }),
     );
     return entries.flatMap((entry) => {
-      if (entry.type !== "custom" || entry.customType !== ROOT_MAILBOX_ENTRY)
-        return [];
+      if (entry.type !== "custom" || entry.customType !== ROOT_MAILBOX_ENTRY) return [];
       const notification = entry.data as RootNotification | undefined;
       if (
         notification?.rootSessionId !== ctx.sessionManager.getSessionId() ||
@@ -435,9 +387,7 @@ export default function piSubagent(pi: ExtensionAPI): void {
         (manager?.outstandingAsync() ?? 0) === 0 &&
         pendingSummaries(ctx).length > 0
       ) &&
-      !pendingRootNotifications(ctx).some(
-        (notification) => notification.trigger === true,
-      )
+      !pendingRootNotifications(ctx).some((notification) => notification.trigger === true)
     )
       return;
     const currentGeneration = generation;
@@ -479,17 +429,11 @@ export default function piSubagent(pi: ExtensionAPI): void {
                     "If the overall task is complete, give a concise final recap covering results and failures. " +
                     "Do not spawn or resume agents solely to summarize.\nAgents: " +
                     [
-                      ...new Set(
-                        notifications.map(
-                          (notification) => notification.details.path,
-                        ),
-                      ),
+                      ...new Set(notifications.map((notification) => notification.details.path)),
                     ].join(", "),
                   display: false,
                   details: {
-                    mailboxIds: notifications.map(
-                      (notification) => notification.details.mailboxId,
-                    ),
+                    mailboxIds: notifications.map((notification) => notification.details.mailboxId),
                   },
                 }
               : {
@@ -516,8 +460,7 @@ export default function piSubagent(pi: ExtensionAPI): void {
   };
   const drainRootMailbox = (ctx: ExtensionContext) => {
     if (limits.subagentMode === "off" || ctx.isIdle?.() === false) return;
-    for (const notification of pendingRootNotifications(ctx))
-      sendRootNotification(notification);
+    for (const notification of pendingRootNotifications(ctx)) sendRootNotification(notification);
   };
   const restoreRootMailbox = (ctx: ExtensionContext) => {
     drainRootMailbox(ctx);
@@ -534,8 +477,7 @@ export default function piSubagent(pi: ExtensionAPI): void {
     const thread = event.thread;
     const fmtMs = (ms: number) => `${Math.round(ms / 1000)}s`;
     const elapsed =
-      (thread.elapsedMs ?? 0) +
-      (thread.startedAt ? Date.now() - thread.startedAt : 0);
+      (thread.elapsedMs ?? 0) + (thread.startedAt ? Date.now() - thread.startedAt : 0);
     const message =
       event.kind === "diagnostic"
         ? diagnosticAgentText(thread.path, event.diagnostic)
@@ -567,8 +509,7 @@ export default function piSubagent(pi: ExtensionAPI): void {
           // Recap mode defers the turn until every outstanding async agent has reported.
           trigger:
             !suspendingSummaries &&
-            (event.kind === "timeout" ||
-              (event.kind === "settled" && event.async && !recap)),
+            (event.kind === "timeout" || (event.kind === "settled" && event.async && !recap)),
           details: {
             mailboxId: randomUUID(),
             path: thread.path,
@@ -580,9 +521,7 @@ export default function piSubagent(pi: ExtensionAPI): void {
         pi.appendEntry(ROOT_MAILBOX_ENTRY, notification);
         restoreRootMailbox(requireContext());
       } else {
-        void requireManager()
-          .deliver(event.recipient, message)
-          .catch(warnDelivery);
+        void requireManager().deliver(event.recipient, message).catch(warnDelivery);
         // Global outstandingAsync includes nested descendants, so their last
         // settlement must unblock a root batch even when its parent has finished.
         if (event.kind === "settled") restoreRootMailbox(requireContext());
@@ -616,8 +555,7 @@ export default function piSubagent(pi: ExtensionAPI): void {
         exposure: enabled ? "direct" : "hidden",
         prepareLoadout: inheritedTools.captureLoadout,
         execute: (...args) => {
-          if (limits.subagentMode === "off")
-            throw new Error("Subagent Mode is off");
+          if (limits.subagentMode === "off") throw new Error("Subagent Mode is off");
           inheritedTools.captureContext(args[4]);
           return tool.execute(...args);
         },
@@ -768,10 +706,7 @@ export default function piSubagent(pi: ExtensionAPI): void {
       toolsFor,
       onEventError: (error, event) => {
         const message = error instanceof Error ? error.message : String(error);
-        context?.ui.notify(
-          `Subagent ${event.kind} notification failed: ${message}`,
-          "warning",
-        );
+        context?.ui.notify(`Subagent ${event.kind} notification failed: ${message}`, "warning");
       },
       onActivity: (activity) => {
         if (token === generation) housekeeping.notify(activity);
@@ -782,8 +717,7 @@ export default function piSubagent(pi: ExtensionAPI): void {
         // housekeeping so an older request cannot reapply stale text; fresh activity reschedules.
         if (
           event.kind === "update" ||
-          (event.thread.state !== "starting" &&
-            event.thread.state !== "running")
+          (event.thread.state !== "starting" && event.thread.state !== "running")
         )
           housekeeping.settle(event.thread.path);
         refreshWidget(requireContext());
@@ -811,10 +745,7 @@ export default function piSubagent(pi: ExtensionAPI): void {
       else if (saved) persist();
     } catch (error) {
       if (limits.subagentMode !== "off")
-        ctx.ui.notify(
-          `Could not restore subagent registry: ${String(error)}`,
-          "error",
-        );
+        ctx.ui.notify(`Could not restore subagent registry: ${String(error)}`, "error");
     }
     restoreRootMailbox(ctx);
     refreshWidget(ctx);
@@ -833,8 +764,7 @@ export default function piSubagent(pi: ExtensionAPI): void {
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       console.warn(`Mode initialization failed: ${message}`);
-      if (ctx.hasUI)
-        ctx.ui.notify(`Mode initialization failed: ${message}`, "warning");
+      if (ctx.hasUI) ctx.ui.notify(`Mode initialization failed: ${message}`, "warning");
     }
     await attachSession(ctx, true, event.reason !== "startup");
     checkEditorSlot(ctx);
@@ -875,8 +805,7 @@ export default function piSubagent(pi: ExtensionAPI): void {
       if (!manager) return;
       for (const thread of manager.list()) {
         const state = manager.get(thread.path).state;
-        if (state === "starting" || state === "running")
-          await manager.stop("/root", thread.path);
+        if (state === "starting" || state === "running") await manager.stop("/root", thread.path);
       }
     } finally {
       cancelSummary();
@@ -912,30 +841,21 @@ export default function piSubagent(pi: ExtensionAPI): void {
     task: string,
   ) => {
     if (limits.subagentMode === "off") {
-      ctx.ui.notify(
-        "Subagent Mode is off. Change it in /agents settings.",
-        "warning",
-      );
+      ctx.ui.notify("Subagent Mode is off. Change it in /agents settings.", "warning");
       return;
     }
     const current = requireManager();
     if (!isAgentSpecName(agentName)) {
-      ctx.ui.notify(
-        `Unknown agent: ${agentName}; available: ${agentNames.join(", ")}`,
-        "error",
-      );
+      ctx.ui.notify(`Unknown agent: ${agentName}; available: ${agentNames.join(", ")}`, "error");
       return;
     }
-    const base =
-      agentName.replace(/[^A-Za-z0-9_-]/g, "-").replace(/^[^A-Za-z0-9]+/, "") ||
-      "agent";
+    const base = agentName.replace(/[^A-Za-z0-9_-]/g, "-").replace(/^[^A-Za-z0-9]+/, "") || "agent";
     const taken = new Set(current.list().map((thread) => thread.path));
     const prefix = mode === "fork" ? "/root/" : "/";
     let n = 1;
     while (taken.has(`${prefix}${base}-${n}`)) n++;
     const path = `${prefix}${base}-${n}`;
-    const start = () =>
-      current.scope("/root").spawn({ path, type: agentName, task, wait: false });
+    const start = () => current.scope("/root").spawn({ path, type: agentName, task, wait: false });
     try {
       try {
         await start();
@@ -955,10 +875,7 @@ export default function piSubagent(pi: ExtensionAPI): void {
         "info",
       );
     } catch (error) {
-      ctx.ui.notify(
-        error instanceof Error ? error.message : String(error),
-        "error",
-      );
+      ctx.ui.notify(error instanceof Error ? error.message : String(error), "error");
     }
   };
   pi.registerCommand("agents", {
@@ -973,19 +890,14 @@ export default function piSubagent(pi: ExtensionAPI): void {
           const paths = (manager?.list() ?? [])
             .map((thread) => thread.path)
             .filter((path) => path !== "/root");
-          const matched = fuzzyFilter(
-            paths,
-            completed[3]!.trimStart(),
-            (path) => path,
-          );
+          const matched = fuzzyFilter(paths, completed[3]!.trimStart(), (path) => path);
           if (matched.length === 0) return null;
           return matched.map((path) => ({
             value: `tree ${path}`,
             label: path,
           }));
         }
-        if ((agentSubcommands as readonly string[]).includes(command))
-          return null;
+        if ((agentSubcommands as readonly string[]).includes(command)) return null;
         if (/^(fork|fresh):/.test(command)) return null;
       }
       const lower = text.toLowerCase();
@@ -998,15 +910,11 @@ export default function piSubagent(pi: ExtensionAPI): void {
         }));
       // Local name: do not shadow the ModesController instance (`modes`).
       const matchedModes = spawnModes.filter((mode) =>
-        colon >= 0
-          ? lower.slice(0, colon) === mode
-          : lower.length >= 2 && mode.startsWith(lower),
+        colon >= 0 ? lower.slice(0, colon) === mode : lower.length >= 2 && mode.startsWith(lower),
       );
       if (matchedModes.length) {
         const filter = colon >= 0 ? lower.slice(colon + 1) : "";
-        const matched = filter
-          ? fuzzyFilter(agentNames, filter, (name) => name)
-          : agentNames;
+        const matched = filter ? fuzzyFilter(agentNames, filter, (name) => name) : agentNames;
         const out = matchedModes.flatMap((mode) =>
           matched.map((name) => ({
             value: `${mode}:${name}`,
@@ -1021,23 +929,12 @@ export default function piSubagent(pi: ExtensionAPI): void {
     },
     handler: async (args, ctx) => {
       const [command, ...rest] = args.trim().split(/\s+/);
-      const spawnMatch = args
-        .trim()
-        .match(/^(fork|fresh):(\S+)(?:\s+([\s\S]*))?$/);
+      const spawnMatch = args.trim().match(/^(fork|fresh):(\S+)(?:\s+([\s\S]*))?$/);
       if (spawnMatch) {
         const task = spawnMatch[3]?.trim();
         if (!task)
-          ctx.ui.notify(
-            `Usage: /agents ${spawnMatch[1]}:${spawnMatch[2]} <task>`,
-            "warning",
-          );
-        else
-          await spawnFromCommand(
-            ctx,
-            spawnMatch[1] as "fork" | "fresh",
-            spawnMatch[2]!,
-            task,
-          );
+          ctx.ui.notify(`Usage: /agents ${spawnMatch[1]}:${spawnMatch[2]} <task>`, "warning");
+        else await spawnFromCommand(ctx, spawnMatch[1] as "fork" | "fresh", spawnMatch[2]!, task);
       } else if (command === "reload") {
         const diagnostics = loadLimits(ctx);
         requireManager().setLimits(limits);
@@ -1061,8 +958,7 @@ export default function piSubagent(pi: ExtensionAPI): void {
             syncTools();
             refreshWidget(ctx);
             restoreRootMailbox(ctx);
-            if (diagnostics.length)
-              ctx.ui.notify(diagnostics.join("\n"), "warning");
+            if (diagnostics.length) ctx.ui.notify(diagnostics.join("\n"), "warning");
           },
         });
       } else if (command === "reap") {

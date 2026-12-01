@@ -57,10 +57,7 @@ const callResult = (details: unknown, text = "{}") => ({
 
 test("the call line shows the path handle plus the model-provided description", () => {
   assert.equal(
-    spawnCallText(
-      { path: "/root/finder", description: "Probe auth headers" },
-      "finder_spawn",
-    ),
+    spawnCallText({ path: "/root/finder", description: "Probe auth headers" }, "finder_spawn"),
     "finder_spawn /root/finder Probe auth headers",
   );
   const call = rendered(
@@ -77,122 +74,110 @@ test("the call line shows the path handle plus the model-provided description", 
 
 test("a missing description or path renders placeholders instead of crashing", () => {
   assert.equal(spawnCallText({}, "task_spawn"), "task_spawn ...");
-  assert.equal(
-    spawnCallText({ description: 42 }, "task_spawn"),
-    "task_spawn ...",
-  );
+  assert.equal(spawnCallText({ description: 42 }, "task_spawn"), "task_spawn ...");
   assert.equal(
     spawnCallText({ description: "Probe auth headers" }, "task_spawn"),
     "task_spawn Probe auth headers",
   );
   assert.equal(
-    spawnCallText(
-      { path: 42, description: "Probe auth headers" },
-      "task_spawn",
-    ),
+    spawnCallText({ path: 42, description: "Probe auth headers" }, "task_spawn"),
     "task_spawn Probe auth headers",
   );
 });
 
-test(
-  "the detached badge lives on the state line while the thread is active",
-  () => {
-    // The call line never carries the badge, not even for wait:false.
-    assert.doesNotMatch(
-      stripTerminalSequences(
-        rendered(
-          renderSpawnCall(
-            { path: "/root/task", wait: false, description: "Probe auth" },
-            theme,
-            "task_spawn",
-          ),
+test("the detached badge lives on the state line while the thread is active", () => {
+  // The call line never carries the badge, not even for wait:false.
+  assert.doesNotMatch(
+    stripTerminalSequences(
+      rendered(
+        renderSpawnCall(
+          { path: "/root/task", wait: false, description: "Probe auth" },
+          theme,
+          "task_spawn",
         ),
       ),
-      /\(detached\)/,
-    );
-    // Running detached spawns announce it right after the state word.
-    assert.equal(
-      spawnCollapsedText(thread({ state: "running" }), true),
-      "running (detached)  model pending  1s ↑1.2k ↓300 $0.0021",
-    );
-    // Foreground (wait:true/omitted) never badges, even mid-run.
-    assert.doesNotMatch(
-      spawnCollapsedText(thread({ state: "running" })),
-      /\(detached\)/,
-    );
+    ),
+    /\(detached\)/,
+  );
+  // Running detached spawns announce it right after the state word.
+  assert.equal(
+    spawnCollapsedText(thread({ state: "running" }), true),
+    "running (detached)  model pending  1s ↑1.2k ↓300 $0.0021",
+  );
+  // Foreground (wait:true/omitted) never badges, even mid-run.
+  assert.doesNotMatch(spawnCollapsedText(thread({ state: "running" })), /\(detached\)/);
 
-    // The renderer derives the flag from the call's own args (replay-safe):
-    // wait:false + an active state shows the badge, wait:false + settled and
-    // wait:true/omitted never do.
-    const args = { wait: false };
-    assert.doesNotMatch(
-      stripTerminalSequences(
-        rendered(
-          renderSpawnResult(callResult(thread({ state: "completed" })), {}, theme, { args }) as never,
-        ),
+  // The renderer derives the flag from the call's own args (replay-safe):
+  // wait:false + an active state shows the badge, wait:false + settled and
+  // wait:true/omitted never do.
+  const args = { wait: false };
+  assert.doesNotMatch(
+    stripTerminalSequences(
+      rendered(
+        renderSpawnResult(callResult(thread({ state: "completed" })), {}, theme, { args }) as never,
       ),
-      /\(detached\)/,
-    );
-    assert.doesNotMatch(
-      stripTerminalSequences(
-        rendered(
-          renderSpawnResult(callResult(thread({ state: "running" })), {}, theme, {
-            args: { wait: true },
-          }) as never,
-        ),
+    ),
+    /\(detached\)/,
+  );
+  assert.doesNotMatch(
+    stripTerminalSequences(
+      rendered(
+        renderSpawnResult(callResult(thread({ state: "running" })), {}, theme, {
+          args: { wait: true },
+        }) as never,
       ),
-      /\(detached\)/,
-    );
-    assert.doesNotMatch(
-      stripTerminalSequences(
-        rendered(
-          renderSpawnResult(callResult(thread({ state: "running" })), {}, theme, {
-            args: {},
-          }) as never,
-        ),
+    ),
+    /\(detached\)/,
+  );
+  assert.doesNotMatch(
+    stripTerminalSequences(
+      rendered(
+        renderSpawnResult(callResult(thread({ state: "running" })), {}, theme, {
+          args: {},
+        }) as never,
       ),
-      /\(detached\)/,
-    );
+    ),
+    /\(detached\)/,
+  );
 
-    assert.match(
-      stripTerminalSequences(
-        rendered(
-          renderSpawnResult(callResult(thread({ state: "running" })), {}, theme, {
-            args,
-          }) as never,
-        ),
+  assert.match(
+    stripTerminalSequences(
+      rendered(
+        renderSpawnResult(callResult(thread({ state: "running" })), {}, theme, {
+          args,
+        }) as never,
       ),
-      /\(detached\)/,
-    );
+    ),
+    /\(detached\)/,
+  );
 
-    // Pin the badge on the surfaces the collapsed line does not cover:
-    // the expanded report and the starting state, through the renderer that
-    // threads the flag from the call args.
-    assert.match(
-      stripTerminalSequences(
-        rendered(
-          renderSpawnResult(
-            callResult(thread({ state: "running", output: "done." })),
-            { expanded: true },
-            theme,
-            { args },
-          ) as never,
-        ),
+  // Pin the badge on the surfaces the collapsed line does not cover:
+  // the expanded report and the starting state, through the renderer that
+  // threads the flag from the call args.
+  assert.match(
+    stripTerminalSequences(
+      rendered(
+        renderSpawnResult(
+          callResult(thread({ state: "running", output: "done." })),
+          { expanded: true },
+          theme,
+          { args },
+        ) as never,
       ),
-      /running \(detached\)/,
-    );
-    assert.match(
-      stripTerminalSequences(
-        rendered(
-          renderSpawnResult(callResult(thread({ state: "starting" })), {}, theme, {
-            args,
-          }) as never,
-        ),
+    ),
+    /running \(detached\)/,
+  );
+  assert.match(
+    stripTerminalSequences(
+      rendered(
+        renderSpawnResult(callResult(thread({ state: "starting" })), {}, theme, {
+          args,
+        }) as never,
       ),
-      /starting \(detached\)/,
-    );
-  },
-);
+    ),
+    /starting \(detached\)/,
+  );
+});
 
 test("an explicit timeoutMs rides at the true tail of the spawn call line", () => {
   const call = renderSpawnCall(
@@ -229,7 +214,9 @@ test("an explicit timeoutMs rides at the true tail of the spawn call line", () =
           "task_spawn",
         ),
       ),
-    ).trimEnd().endsWith("(timeout 30.5s)"),
+    )
+      .trimEnd()
+      .endsWith("(timeout 30.5s)"),
     true,
   );
 
@@ -250,7 +237,6 @@ test("an explicit timeoutMs rides at the true tail of the spawn call line", () =
 });
 
 // --- collapsed result -----------------------------------------------------------------------
-
 
 test("the collapsed line shows state, model and metrics, not the description", () => {
   const view = thread({
@@ -290,25 +276,13 @@ test("the expanded view renders status, output, truncation and session", () => {
   const lineList = lines.split("\n");
   // A blank line separates the report body from the call line above it.
   assert.equal(lineList[0], "");
-  const taskIndex = lineList.findIndex((line) =>
-    line.includes("Investigate the flaky test"),
-  );
-  const ruleIndex = lineList.findIndex((line) =>
-    line.includes("\u2500\u2500\u2500"),
-  );
-  const outputIndex = lineList.findIndex((line) =>
-    line.includes("The test was flaky"),
-  );
-  const statusIndex = lineList.findIndex((line) =>
-    line.includes("completed · model pending"),
-  );
-  const sessionIndex = lineList.findIndex((line) =>
-    line.includes("session: /s/worker.jsonl"),
-  );
+  const taskIndex = lineList.findIndex((line) => line.includes("Investigate the flaky test"));
+  const ruleIndex = lineList.findIndex((line) => line.includes("\u2500\u2500\u2500"));
+  const outputIndex = lineList.findIndex((line) => line.includes("The test was flaky"));
+  const statusIndex = lineList.findIndex((line) => line.includes("completed · model pending"));
+  const sessionIndex = lineList.findIndex((line) => line.includes("session: /s/worker.jsonl"));
   assert.ok(taskIndex >= 0 && ruleIndex > taskIndex && ruleIndex < outputIndex);
-  assert.ok(
-    outputIndex >= 0 && statusIndex > outputIndex && statusIndex < sessionIndex,
-  );
+  assert.ok(outputIndex >= 0 && statusIndex > outputIndex && statusIndex < sessionIndex);
   assert.match(lines, /truncated at 16000/);
   // The shared fact string keeps the notification copy (index.ts) identical
   // to the renderer line.
@@ -345,9 +319,7 @@ test("the expanded view shows a placeholder when there is no output", () => {
 test("the expanded view stays quiet while a child is starting or running", () => {
   const lines = rendered(
     renderSpawnResult(
-      callResult(
-        thread({ state: "running", output: undefined, sessionFile: undefined }),
-      ),
+      callResult(thread({ state: "running", output: undefined, sessionFile: undefined })),
       { expanded: true },
       theme,
     ) as never,
@@ -362,22 +334,13 @@ test("the expanded view stays quiet while a child is starting or running", () =>
 
 test("a thrown result with wiped details renders dyed envelope text", () => {
   const errored = rendered(
-    renderSpawnResult(
-      callResult(undefined, "boom"),
-      { expanded: true },
-      theme,
-      {
-        isError: true,
-      },
-    ) as never,
+    renderSpawnResult(callResult(undefined, "boom"), { expanded: true }, theme, {
+      isError: true,
+    }) as never,
   );
   assert.equal(errored.trim(), "boom");
   const plain = rendered(
-    renderSpawnResult(
-      callResult(undefined, "boom"),
-      { expanded: true },
-      theme,
-    ) as never,
+    renderSpawnResult(callResult(undefined, "boom"), { expanded: true }, theme) as never,
   );
   assert.equal(plain.trim(), "boom");
 });
@@ -411,9 +374,7 @@ const call = (patch: Partial<LiveToolCall>): LiveToolCall => ({
 });
 
 const liveThread = (
-  patch: Partial<
-    ThreadView & { recentCalls?: LiveToolCall[]; assistantPreview?: string }
-  > = {},
+  patch: Partial<ThreadView & { recentCalls?: LiveToolCall[]; assistantPreview?: string }> = {},
 ) =>
   thread({
     state: "running",
@@ -442,10 +403,7 @@ test("a partial update renders the latest child call above the status line", () 
   const list = lines.split("\n");
   assert.equal(list.length, 2);
   assert.equal(list[0].trimEnd(), "→ bash $ pnpm test");
-  assert.match(
-    list[1],
-    /running · engy\/deepseek-v4\.1-flash:high · 1s ↑1\.2k ↓300 \$0\.0021/,
-  );
+  assert.match(list[1], /running · engy\/deepseek-v4\.1-flash:high · 1s ↑1\.2k ↓300 \$0\.0021/);
 });
 
 test("a partial update without child calls renders the status line alone", () => {
@@ -471,8 +429,7 @@ test("the live expanded view shows the trail, the preview tail, then the status 
             call({ name: "edit", summary: "src/auth/retry.ts" }),
             call({ state: "running" }),
           ],
-          assistantPreview:
-            "1\n2\n3\nLine four of progress.\nLine five of progress.",
+          assistantPreview: "1\n2\n3\nLine four of progress.\nLine five of progress.",
         }),
       ),
       { expanded: true, isPartial: true },
@@ -492,9 +449,7 @@ test("the live expanded view shows the trail, the preview tail, then the status 
   const statusIndex = list.findIndex((line) =>
     line.includes("running · engy/deepseek-v4.1-flash:high"),
   );
-  const previewIndex = list.findIndex((line) =>
-    line.includes("Line five of progress"),
-  );
+  const previewIndex = list.findIndex((line) => line.includes("Line five of progress"));
   assert.ok(previewIndex >= 0 && statusIndex > previewIndex);
   assert.doesNotMatch(lines, /no output/);
 });
@@ -594,23 +549,12 @@ test("a partial update without a preview yet stays quiet about output", () => {
 test("a settled result never renders the live view, even with live fields present", () => {
   const details = liveThread({ state: "completed", output: "## Findings" });
   const collapsed = rendered(
-    renderSpawnResult(
-      callResult(details),
-      { expanded: false, isPartial: false },
-      theme,
-    ) as never,
+    renderSpawnResult(callResult(details), { expanded: false, isPartial: false }, theme) as never,
   );
-  assert.match(
-    collapsed,
-    /completed  engy\/deepseek-v4\.1-flash:high  1s ↑1\.2k ↓300 \$0\.0021/,
-  );
+  assert.match(collapsed, /completed  engy\/deepseek-v4\.1-flash:high  1s ↑1\.2k ↓300 \$0\.0021/);
   assert.doesNotMatch(collapsed, /→ read/);
   const expanded = rendered(
-    renderSpawnResult(
-      callResult(details),
-      { expanded: true, isPartial: false },
-      theme,
-    ) as never,
+    renderSpawnResult(callResult(details), { expanded: true, isPartial: false }, theme) as never,
   );
   assert.doesNotMatch(expanded, /→ read/);
   assert.match(expanded, /Findings/);
@@ -628,9 +572,7 @@ test("the live expanded view shows the task above a guarded rule", () => {
     ) as never,
   );
   const list = lines.split("\n");
-  const taskIndex = list.findIndex((line) =>
-    line.includes("Investigate the flaky test"),
-  );
+  const taskIndex = list.findIndex((line) => line.includes("Investigate the flaky test"));
   const ruleIndex = list.findIndex((line) => line.includes("\u2500"));
   const callIndex = list.findIndex((line) => line.includes("→ bash"));
   assert.ok(taskIndex >= 0 && ruleIndex > taskIndex && ruleIndex < callIndex);
@@ -650,10 +592,7 @@ test("the live expanded view omits the rule without activity", () => {
 });
 
 test("the live task clips at four wrapped lines with an inline marker", () => {
-  const task = Array.from(
-    { length: 10 },
-    (_, index) => `Task line ${index}`,
-  ).join("\n");
+  const task = Array.from({ length: 10 }, (_, index) => `Task line ${index}`).join("\n");
   const lines = rendered(
     renderSpawnResult(
       callResult(
@@ -708,16 +647,9 @@ test("the live task keeps its clip marker at narrow width", () => {
 });
 
 test("the settled view still renders the full multi-paragraph task", () => {
-  const task = Array.from(
-    { length: 12 },
-    (_, index) => `Paragraph ${index}`,
-  ).join("\n\n");
+  const task = Array.from({ length: 12 }, (_, index) => `Paragraph ${index}`).join("\n\n");
   const lines = rendered(
-    renderSpawnResult(
-      callResult(thread({ task, output: "answer" })),
-      { expanded: true },
-      theme,
-    ),
+    renderSpawnResult(callResult(thread({ task, output: "answer" })), { expanded: true }, theme),
   );
   assert.match(lines, /Paragraph 0/);
   assert.match(lines, /Paragraph 11/);
@@ -752,16 +684,10 @@ test("the live rule guard covers calls without task and preview-only", () => {
     ) as never,
   );
   const list = previewLines.split("\n");
-  const taskIndex = list.findIndex((line) =>
-    line.includes("Investigate the flaky test"),
-  );
+  const taskIndex = list.findIndex((line) => line.includes("Investigate the flaky test"));
   const ruleIndex = list.findIndex((line) => line.includes("\u2500"));
-  const previewIndex = list.findIndex((line) =>
-    line.includes("Line one of progress"),
-  );
-  assert.ok(
-    taskIndex >= 0 && ruleIndex > taskIndex && ruleIndex < previewIndex,
-  );
+  const previewIndex = list.findIndex((line) => line.includes("Line one of progress"));
+  assert.ok(taskIndex >= 0 && ruleIndex > taskIndex && ruleIndex < previewIndex);
 });
 
 test("the live task strips control characters before width math", () => {

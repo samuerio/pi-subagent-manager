@@ -53,11 +53,7 @@ function callTimeoutPart(args: unknown): string {
     : "";
 }
 
-export function renderSpawnCall(
-  args: unknown,
-  theme: Theme,
-  name: string,
-): Text {
+export function renderSpawnCall(args: unknown, theme: Theme, name: string): Text {
   const path = callPath(args);
   const pathPart = path ? ` ${path}` : "";
   const description = callDescription(args);
@@ -74,10 +70,7 @@ export function renderSpawnCall(
  * One-line collapsed result: state, model, metrics. The description stays on the
  * call line directly above, so repeating it here would be noise.
  */
-export function spawnCollapsedText(
-  thread: ThreadView,
-  detached = false,
-): string {
+export function spawnCollapsedText(thread: ThreadView, detached = false): string {
   return `${thread.state}${stateBadge(detached)}  ${sanitizeText(modelLabel(thread))}  ${threadMetrics(thread)}`;
 }
 /**
@@ -85,12 +78,8 @@ export function spawnCollapsedText(
  * Agent widget rows and the settled report): the latest child call, then the
  * status line. No call yet means the status line alone.
  */
-export function liveCollapsedLines(
-  thread: SpawnLiveDetails,
-): string[] {
-  const last = [...(thread.recentCalls ?? [])]
-    .reverse()
-    .find((call) => !call.nested);
+export function liveCollapsedLines(thread: SpawnLiveDetails): string[] {
+  const last = [...(thread.recentCalls ?? [])].reverse().find((call) => !call.nested);
   const lines: string[] = [];
   if (last) lines.push(`→ ${last.name} ${last.summary}`);
   lines.push(statusLine(thread));
@@ -126,12 +115,7 @@ const LIVE_TASK_LINES = 4;
  * eaten by the outer truncateToWidth. Shared with the Agents tree detail area
  * (status-ui.ts) so both surfaces render a task identically.
  */
-export function taskLines(
-  task: string,
-  width: number,
-  theme: Theme,
-  max: number,
-): string[] {
+export function taskLines(task: string, width: number, theme: Theme, max: number): string[] {
   const w = Math.max(1, width);
   // The view is head-anchored: past max + 1 wrapped lines nothing is visible,
   // so only that budget is ever wrapped. Tasks are unbounded (model-authored)
@@ -169,8 +153,7 @@ export function taskLines(
     const last = kept.length - 1;
     kept[last] =
       // Empty ellipsis: the inline " …" below is the one and only marker.
-      truncateToWidth(wrapped[last], Math.max(1, w - 2), "") +
-      theme.fg("dim", " …");
+      truncateToWidth(wrapped[last], Math.max(1, w - 2), "") + theme.fg("dim", " …");
   }
   return kept.map((line) => theme.fg("muted", line));
 }
@@ -198,11 +181,7 @@ function callText(call: LiveToolCall, childActive: boolean): string {
  * The window is capped inside render(width) because renderResult never sees a
  * width.
  */
-export function liveExpandedLines(
-  thread: SpawnLiveDetails,
-  width: number,
-  theme: Theme,
-): string[] {
+export function liveExpandedLines(thread: SpawnLiveDetails, width: number, theme: Theme): string[] {
   // Same skeleton as the settled report: breathing room, task header, rule,
   // the body (activity), then the status footer — so the live→settled morph
   // swaps the body without reshuffling the header. A child with no output yet
@@ -228,23 +207,17 @@ export function liveExpandedLines(
     const kept: typeof rendered = [];
     let used = 0;
     for (let index = rendered.length - 1; index >= 0; index--) {
-      const cost = wrapTextWithAnsi(
-        rendered[index].line,
-        Math.max(1, width),
-      ).length;
+      const cost = wrapTextWithAnsi(rendered[index].line, Math.max(1, width)).length;
       // The newest call stays visible even when a narrow terminal wraps it
       // past the cap; the cap only bounds the older trail behind it.
-      if (index < rendered.length - 1 && used + cost > MAX_LIVE_TRAIL_LINES)
-        break;
+      if (index < rendered.length - 1 && used + cost > MAX_LIVE_TRAIL_LINES) break;
       used += cost;
       kept.unshift(rendered[index]);
     }
     const dropped = rendered.length - kept.length;
     if (dropped > 0) lines.push(theme.fg("dim", `⋯ ${dropped} earlier calls`));
     for (const entry of kept)
-      lines.push(
-        truncateToWidth(theme.fg(entry.color, entry.line), Math.max(1, width)),
-      );
+      lines.push(truncateToWidth(theme.fg(entry.color, entry.line), Math.max(1, width)));
   }
   if (preview) {
     const wrapped = preview
@@ -263,28 +236,21 @@ export function renderSpawnResult(
   theme: Theme,
   context?: unknown,
 ): Text | Container | Component {
-  const content = (
-    result as { content?: Array<{ type: string; text?: string }> }
-  ).content;
+  const content = (result as { content?: Array<{ type: string; text?: string }> }).content;
   const text = content?.[0]?.type === "text" ? content[0].text : undefined;
-  const expanded =
-    (options as { expanded?: boolean } | undefined)?.expanded === true;
-  const isError =
-    (context as { isError?: boolean } | undefined)?.isError === true;
+  const expanded = (options as { expanded?: boolean } | undefined)?.expanded === true;
+  const isError = (context as { isError?: boolean } | undefined)?.isError === true;
   // On the throw path createErrorToolResult wipes details; render the envelope
   // text alone, dyed in error color, without an extra header row.
-  const thread = (result as { details?: unknown }).details as
-    SpawnLiveDetails | undefined;
+  const thread = (result as { details?: unknown }).details as SpawnLiveDetails | undefined;
   if (!thread?.path) {
-    if (isError)
-      return new Text(theme.fg("error", text ?? "(no output)"), 0, 0);
+    if (isError) return new Text(theme.fg("error", text ?? "(no output)"), 0, 0);
     return new Text(text ?? "(no output)", 0, 0);
   }
 
   // In-flight updates stream a live view; the authoritative partial flag guards
   // the settled state, whose report layout is the final render below.
-  const partial =
-    (options as { isPartial?: boolean } | undefined)?.isPartial === true;
+  const partial = (options as { isPartial?: boolean } | undefined)?.isPartial === true;
   // Detachedness comes from the same call args the call line showed, so the
   // badge survives transcript replay; resume-flipped manager flags are never
   // consulted (record.async also turns true on resume and would over-badge).
@@ -301,18 +267,12 @@ export function renderSpawnResult(
         0,
       );
     return {
-      render: (width: number) =>
-        liveExpandedLines(thread, Math.max(1, width), theme),
+      render: (width: number) => liveExpandedLines(thread, Math.max(1, width), theme),
       invalidate: () => {},
     };
   }
 
-  if (!expanded)
-    return new Text(
-      theme.fg("muted", spawnCollapsedText(thread, detached)),
-      0,
-      0,
-    );
+  if (!expanded) return new Text(theme.fg("muted", spawnCollapsedText(thread, detached)), 0, 0);
   return settledThreadView(thread, theme, detached);
 }
 
@@ -348,9 +308,7 @@ export function settledThreadView(
     // The rule takes the spacer's slot: task/answer stay separated at any scroll
     // position without spending an extra line.
     container.addChild({
-      render: (width: number) => [
-        theme.fg("muted", "\u2500".repeat(Math.max(0, width))),
-      ],
+      render: (width: number) => [theme.fg("muted", "\u2500".repeat(Math.max(0, width)))],
       invalidate: () => {},
     });
   }
@@ -366,19 +324,14 @@ export function settledThreadView(
   if (thread.outputTruncated) {
     container.addChild(
       new Text(
-        theme.fg(
-          "muted",
-          `(${truncationNote(thread.outputCharacters, thread.path)})`,
-        ),
+        theme.fg("muted", `(${truncationNote(thread.outputCharacters, thread.path)})`),
         0,
         0,
       ),
     );
   }
   container.addChild(new Spacer(1));
-  container.addChild(
-    new Text(theme.fg("muted", statusLine(thread, detached)), 0, 0),
-  );
+  container.addChild(new Text(theme.fg("muted", statusLine(thread, detached)), 0, 0));
   // agent_steer's authored instruction, full text: a footer line, not the
   // task header (the rule pairs the task with its output; a mid-life steer
   // did not produce this output and must not claim the causal slot).
@@ -387,9 +340,7 @@ export function settledThreadView(
     container.addChild(new Text(theme.fg("muted", note), 0, 0));
   }
   if (thread.sessionFile) {
-    container.addChild(
-      new Text(theme.fg("dim", `session: ${thread.sessionFile}`), 0, 0),
-    );
+    container.addChild(new Text(theme.fg("dim", `session: ${thread.sessionFile}`), 0, 0));
   }
   return container;
 }
@@ -477,14 +428,8 @@ function callRange(args: unknown): string {
     offset?: unknown;
     limit?: unknown;
   };
-  const start =
-    typeof offset === "number" && Number.isFinite(offset)
-      ? Math.max(0, offset)
-      : null;
-  const size =
-    typeof limit === "number" && Number.isFinite(limit) && limit > 0
-      ? limit
-      : null;
+  const start = typeof offset === "number" && Number.isFinite(offset) ? Math.max(0, offset) : null;
+  const size = typeof limit === "number" && Number.isFinite(limit) && limit > 0 ? limit : null;
   if (start === null && size === null) return "";
   const from = start ?? 0;
   return `:C${from + 1}-C${from + (size ?? OUTPUT_PAGE_CHARS)}`;
@@ -503,14 +448,10 @@ export function renderThreadResult(
   context?: unknown,
   steerNote = false,
 ): Text | Container | Component {
-  const content = (
-    result as { content?: Array<{ type: string; text?: string }> }
-  ).content;
+  const content = (result as { content?: Array<{ type: string; text?: string }> }).content;
   const text = content?.[0]?.type === "text" ? content[0].text : undefined;
-  const expanded =
-    (options as { expanded?: boolean } | undefined)?.expanded === true;
-  const isError =
-    (context as { isError?: boolean } | undefined)?.isError === true;
+  const expanded = (options as { expanded?: boolean } | undefined)?.expanded === true;
+  const isError = (context as { isError?: boolean } | undefined)?.isError === true;
   const fallback = () =>
     isError
       ? new Text(theme.fg("error", text ?? "(no output)"), 0, 0)
@@ -527,25 +468,14 @@ export function renderThreadResult(
     if (!threads.length) return fallback();
     if (!expanded) {
       const counts = new Map<string, number>();
-      for (const thread of threads)
-        counts.set(thread.state, (counts.get(thread.state) ?? 0) + 1);
-      const census = [...counts]
-        .map(([state, n]) => `${state} ${n}`)
-        .join(", ");
-      return new Text(
-        theme.fg("muted", `${threads.length} threads: ${census}`),
-        0,
-        0,
-      );
+      for (const thread of threads) counts.set(thread.state, (counts.get(thread.state) ?? 0) + 1);
+      const census = [...counts].map(([state, n]) => `${state} ${n}`).join(", ");
+      return new Text(theme.fg("muted", `${threads.length} threads: ${census}`), 0, 0);
     }
     const container = new Container();
     for (const thread of threads)
       container.addChild(
-        new Text(
-          theme.fg("muted", `${thread.path}  ${spawnCollapsedText(thread)}`),
-          0,
-          0,
-        ),
+        new Text(theme.fg("muted", `${thread.path}  ${spawnCollapsedText(thread)}`), 0, 0),
       );
     return container;
   }
@@ -571,8 +501,7 @@ export function renderThreadResult(
   // payload shape renders as its envelope text instead of garbage fields.
   const thread = details as ThreadView | undefined;
   if (!thread?.path || typeof thread.state !== "string") return fallback();
-  if (!expanded)
-    return new Text(theme.fg("muted", spawnCollapsedText(thread)), 0, 0);
+  if (!expanded) return new Text(theme.fg("muted", spawnCollapsedText(thread)), 0, 0);
   // agent_steer annotates the expanded report with its full authored message.
   return settledThreadView(
     thread,
@@ -580,9 +509,7 @@ export function renderThreadResult(
     false,
     // The note rides the same opt-in switch as the call-line preview, so the
     // annotation stays keyed to agent_steer, not to any message-shaped arg.
-    steerNote
-      ? steerNoteText((context as { args?: unknown } | undefined)?.args)
-      : undefined,
+    steerNote ? steerNoteText((context as { args?: unknown } | undefined)?.args) : undefined,
   );
 }
 
@@ -601,8 +528,7 @@ function renderOutputPage(
   if (!expanded) return new Text("", 0, 0);
   const container = new Container();
   container.addChild(new Spacer(1));
-  if (page.text.trim())
-    container.addChild(new Markdown(page.text, 0, 0, getMarkdownTheme()));
+  if (page.text.trim()) container.addChild(new Markdown(page.text, 0, 0, getMarkdownTheme()));
   else container.addChild(new Text(theme.fg("muted", "(empty page)"), 0, 0));
   return container;
 }

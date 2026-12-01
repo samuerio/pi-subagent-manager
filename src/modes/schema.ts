@@ -54,9 +54,7 @@ export const THINKING_LEVELS_ALL: ThinkingLevel[] = [
   "max",
 ];
 
-export function normalizeThinkingLevel(
-  level: unknown,
-): ThinkingLevel | undefined {
+export function normalizeThinkingLevel(level: unknown): ThinkingLevel | undefined {
   if (typeof level !== "string") return undefined;
   return THINKING_LEVELS_ALL.includes(level as ThinkingLevel)
     ? (level as ThinkingLevel)
@@ -64,10 +62,7 @@ export function normalizeThinkingLevel(
 }
 
 export function sanitizeRolePin(pin: unknown): RolePin | undefined {
-  const obj = (pin && typeof pin === "object" ? pin : {}) as Record<
-    string,
-    unknown
-  >;
+  const obj = (pin && typeof pin === "object" ? pin : {}) as Record<string, unknown>;
   const provider = typeof obj.provider === "string" ? obj.provider : undefined;
   const modelId = typeof obj.modelId === "string" ? obj.modelId : undefined;
   const thinkingLevel = normalizeThinkingLevel(obj.thinkingLevel);
@@ -76,10 +71,7 @@ export function sanitizeRolePin(pin: unknown): RolePin | undefined {
 }
 
 export function sanitizeRoles(roles: unknown): ModeRoles | undefined {
-  const obj = (roles && typeof roles === "object" ? roles : {}) as Record<
-    string,
-    unknown
-  >;
+  const obj = (roles && typeof roles === "object" ? roles : {}) as Record<string, unknown>;
   const out: ModeRoles = {};
   let any = false;
   for (const key of ROLE_KEYS) {
@@ -93,10 +85,7 @@ export function sanitizeRoles(roles: unknown): ModeRoles | undefined {
 }
 
 export function sanitizeModeSpec(spec: unknown): ModeSpec {
-  const obj = (spec && typeof spec === "object" ? spec : {}) as Record<
-    string,
-    unknown
-  >;
+  const obj = (spec && typeof spec === "object" ? spec : {}) as Record<string, unknown>;
   const out: ModeSpec = {
     color: typeof obj.color === "string" ? obj.color : undefined,
   };
@@ -105,9 +94,7 @@ export function sanitizeModeSpec(spec: unknown): ModeSpec {
   return out;
 }
 
-export function cloneRoles(
-  roles: ModeRoles | undefined,
-): ModeRoles | undefined {
+export function cloneRoles(roles: ModeRoles | undefined): ModeRoles | undefined {
   return roles ? (JSON.parse(JSON.stringify(roles)) as ModeRoles) : undefined;
 }
 
@@ -124,8 +111,7 @@ export function describeRoles(roles: ModeRoles | undefined): string {
   const parts: string[] = [];
   if (roles?.main) parts.push(`main: ${formatRolePin(roles.main)}`);
   if (roles?.oracle) parts.push(`oracle: ${formatRolePin(roles.oracle)}`);
-  if (roles?.subagents)
-    parts.push(`subagents: ${formatRolePin(roles.subagents)}`);
+  if (roles?.subagents) parts.push(`subagents: ${formatRolePin(roles.subagents)}`);
   return parts.join(" · ");
 }
 

@@ -126,19 +126,12 @@ export class ModesController {
    * left untouched (refusal paths: unreadable or unparsable), so callers can
    * suppress success messages instead of lying to the operator.
    */
-  async persistRuntime(
-    ctx: ExtensionContext,
-    includeCurrentMode = false,
-  ): Promise<boolean> {
+  async persistRuntime(ctx: ExtensionContext, includeCurrentMode = false): Promise<boolean> {
     if (!this.filePath) return false;
     // Configuration edits normally leave currentMode alone; explicit mode
     // selections include it so fresh sessions start in the last selected mode.
     this.baseline ??= cloneModesFile(this.data);
-    const patch = computeModesPatch(
-      this.baseline,
-      this.data,
-      includeCurrentMode,
-    );
+    const patch = computeModesPatch(this.baseline, this.data, includeCurrentMode);
     if (!patch) return true;
     try {
       return await withFileLock(this.filePath, async () => {
@@ -175,10 +168,7 @@ export class ModesController {
           }
         }
         // Merge our local patch into the latest on disk to avoid clobbering other agents.
-        const latest = await loadModesFile(
-          this.filePath,
-          this.createDefaultModes(ctx),
-        );
+        const latest = await loadModesFile(this.filePath, this.createDefaultModes(ctx));
         applyModesPatch(latest, patch);
         ensureDefaultModeEntries(latest, this.createDefaultModes(ctx));
         await saveModesFile(this.filePath, latest);
@@ -215,9 +205,7 @@ export class ModesController {
       currentMode: "default",
       modes: {
         default: main ? { roles: { main } } : {},
-        fast: main
-          ? { roles: { main: { ...main, thinkingLevel: "off" as const } } }
-          : {},
+        fast: main ? { roles: { main: { ...main, thinkingLevel: "off" as const } } } : {},
       },
     };
   }
@@ -255,8 +243,7 @@ export class ModesController {
     };
     // Only overwrite fields we can observe. Storing an overlay replaces
     // roles.main only, so oracle/subagents pins survive the store.
-    if (selection.roles?.main)
-      next.roles = { ...next.roles, main: selection.roles.main };
+    if (selection.roles?.main) next.roles = { ...next.roles, main: selection.roles.main };
     this.data.modes[mode] = next;
     return this.persistRuntime(ctx);
   }
@@ -334,12 +321,9 @@ export class ModesController {
     if (names.length === 0) return;
     // Cycle relative to the last real mode while in the overlay.
     const baseMode =
-      this.currentModeName === CUSTOM_MODE_NAME
-        ? this.lastRealMode
-        : this.currentModeName;
+      this.currentModeName === CUSTOM_MODE_NAME ? this.lastRealMode : this.currentModeName;
     const index = Math.max(0, names.indexOf(baseMode));
-    const next =
-      names[(index + direction + names.length) % names.length] ?? names[0]!;
+    const next = names[(index + direction + names.length) % names.length] ?? names[0]!;
     await this.applyMode(ctx, next);
   }
 
@@ -386,10 +370,7 @@ export class ModesController {
   }
 
   /** Port of the prompt-editor session_start handler: load, infer or apply. */
-  async onSessionStart(
-    ctx: ExtensionContext,
-    event: SessionStartEvent,
-  ): Promise<void> {
+  async onSessionStart(ctx: ExtensionContext, event: SessionStartEvent): Promise<void> {
     void event;
     this.lastObservedModel = {
       provider: ctx.model?.provider,
@@ -400,8 +381,7 @@ export class ModesController {
 
     const branch = ctx.sessionManager.getBranch();
     const isFreshSession = branch.every(
-      (entry) =>
-        entry.type === "model_change" || entry.type === "thinking_level_change",
+      (entry) => entry.type === "model_change" || entry.type === "thinking_level_change",
     );
     if (isFreshSession) {
       // Pi records the default model/thinking level before session_start even
@@ -425,10 +405,7 @@ export class ModesController {
    * mode's pin behind, so the selection lands in the overlay "custom" mode.
    * Without this, a later store/apply would resurrect the stale overlay level.
    */
-  async onThinkingLevelSelect(
-    ctx: ExtensionContext,
-    event: { level: string },
-  ): Promise<void> {
+  async onThinkingLevelSelect(ctx: ExtensionContext, event: { level: string }): Promise<void> {
     if (this.applying) return;
     const activeMain = this.data.modes[this.currentModeName]?.roles?.main;
     if (
@@ -439,8 +416,7 @@ export class ModesController {
       return;
     }
     await this.ensureRuntime(ctx);
-    if (this.currentModeName !== CUSTOM_MODE_NAME)
-      this.lastRealMode = this.currentModeName;
+    if (this.currentModeName !== CUSTOM_MODE_NAME) this.lastRealMode = this.currentModeName;
     this.currentModeName = CUSTOM_MODE_NAME;
     this.customOverlay = {
       roles: {
@@ -455,10 +431,7 @@ export class ModesController {
   }
 
   /** Manual model changes always land in the overlay "custom" mode. */
-  async onModelSelect(
-    ctx: ExtensionContext,
-    event: ModelSelectEvent,
-  ): Promise<void> {
+  async onModelSelect(ctx: ExtensionContext, event: ModelSelectEvent): Promise<void> {
     this.lastObservedModel = {
       provider: event.model.provider,
       modelId: event.model.id,
@@ -478,8 +451,7 @@ export class ModesController {
       return;
     }
     await this.ensureRuntime(ctx);
-    if (this.currentModeName !== CUSTOM_MODE_NAME)
-      this.lastRealMode = this.currentModeName;
+    if (this.currentModeName !== CUSTOM_MODE_NAME) this.lastRealMode = this.currentModeName;
     this.currentModeName = CUSTOM_MODE_NAME;
     this.customOverlay = {
       roles: {

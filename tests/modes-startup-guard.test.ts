@@ -12,10 +12,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
-import type {
-  ExtensionAPI,
-  ExtensionContext,
-} from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import piSubagent from "../src/index.ts";
 import { createHookRegistry } from "./helpers/hooks.ts";
 
@@ -67,8 +64,7 @@ test("session_start survives a failing modes file and still attaches the session
       getThinkingLevel: () => "high",
       setThinkingLevel() {},
       setModel: async () => true,
-      appendEntry: (type: string, data: unknown) =>
-        sessionManager.appendCustomEntry(type, data),
+      appendEntry: (type: string, data: unknown) => sessionManager.appendCustomEntry(type, data),
       sendMessage() {},
     } as unknown as ExtensionAPI;
     const ctx = {
@@ -86,8 +82,7 @@ test("session_start survives a failing modes file and still attaches the session
         setEditorComponent() {},
         getEditorComponent: () => undefined,
         getEditorText: () => "",
-        notify: (text: string, kind: string) =>
-          notifications.push(`${kind}: ${text}`),
+        notify: (text: string, kind: string) => notifications.push(`${kind}: ${text}`),
       },
     } as unknown as ExtensionContext;
 
@@ -110,10 +105,7 @@ test("session_start survives a failing modes file and still attaches the session
     assert.ok(widgets.length > 0);
     // The user's modes.json is untouched.
     assert.ok(existsSync(join(agentDir, "modes.json")));
-    assert.match(
-      readFileSync(join(agentDir, "modes.json"), "utf8"),
-      /"currentMode":"default"/,
-    );
+    assert.match(readFileSync(join(agentDir, "modes.json"), "utf8"), /"currentMode":"default"/);
   } finally {
     console.warn = originalWarn;
     if (oldDir === undefined) delete process.env.PI_CODING_AGENT_DIR;

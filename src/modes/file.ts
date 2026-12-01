@@ -130,8 +130,7 @@ async function breakStaleLock(lockPath: string): Promise<boolean> {
     const age = Date.now() - st.mtimeMs;
     // A live holder writes the pid right after creating the lock; breaking an
     // empty lock immediately would let a second writer in during that window.
-    if (age <= (malformed ? MALFORMED_LOCK_GRACE_MS : STALE_LOCK_MS))
-      return false;
+    if (age <= (malformed ? MALFORMED_LOCK_GRACE_MS : STALE_LOCK_MS)) return false;
   }
   // The content we judged stale must still be the file's content; otherwise
   // another waiter already broke and re-acquired it.
@@ -163,10 +162,7 @@ async function acquireLock(lockPath: string): Promise<FileHandle> {
   }
 }
 
-export async function withFileLock<T>(
-  filePath: string,
-  fn: () => Promise<T>,
-): Promise<T> {
+export async function withFileLock<T>(filePath: string, fn: () => Promise<T>): Promise<T> {
   const lockPath = getLockPathForFile(filePath);
   await fsp.mkdir(path.dirname(lockPath), { recursive: true });
   const handle = await acquireLock(lockPath);
@@ -195,10 +191,7 @@ export async function withFileLock<T>(
   }
 }
 
-export async function atomicWriteUtf8(
-  filePath: string,
-  content: string,
-): Promise<void> {
+export async function atomicWriteUtf8(filePath: string, content: string): Promise<void> {
   await fsp.mkdir(path.dirname(filePath), { recursive: true });
   const dir = path.dirname(filePath);
   const base = path.basename(filePath);
@@ -237,8 +230,7 @@ export function parseModesFile(raw: string, defaults: ModesFile): ModesFile {
   } catch {
     return cloneModesFile(defaults);
   }
-  const currentMode =
-    typeof parsed.currentMode === "string" ? parsed.currentMode : "default";
+  const currentMode = typeof parsed.currentMode === "string" ? parsed.currentMode : "default";
   const modesRaw =
     parsed.modes && typeof parsed.modes === "object"
       ? (parsed.modes as Record<string, unknown>)
@@ -252,28 +244,19 @@ export function parseModesFile(raw: string, defaults: ModesFile): ModesFile {
   return file;
 }
 
-export function ensureDefaultModeEntries(
-  file: ModesFile,
-  defaults: ModesFile,
-): void {
+export function ensureDefaultModeEntries(file: ModesFile, defaults: ModesFile): void {
   for (const name of DEFAULT_MODE_ORDER) {
-    if (!file.modes[name])
-      file.modes[name] = cloneModesFile(defaults).modes[name] ?? { roles: {} };
+    if (!file.modes[name]) file.modes[name] = cloneModesFile(defaults).modes[name] ?? { roles: {} };
   }
   // "custom" is an overlay mode; never a valid persisted current mode.
   if (file.currentMode === CUSTOM_MODE_NAME) file.currentMode = "";
   if (!file.currentMode || !(file.currentMode in file.modes)) {
-    const first = Object.keys(file.modes).find(
-      (name) => name !== CUSTOM_MODE_NAME,
-    );
+    const first = Object.keys(file.modes).find((name) => name !== CUSTOM_MODE_NAME);
     file.currentMode = file.modes.default ? "default" : first || "default";
   }
 }
 
-export async function loadModesFile(
-  filePath: string,
-  defaults: ModesFile,
-): Promise<ModesFile> {
+export async function loadModesFile(filePath: string, defaults: ModesFile): Promise<ModesFile> {
   try {
     return parseModesFile(await fsp.readFile(filePath, "utf8"), defaults);
   } catch {
@@ -292,9 +275,7 @@ export function unknownModesFields(parsed: Record<string, unknown>): string[] {
   }
   const modes = parsed.modes;
   if (modes && typeof modes === "object") {
-    for (const [name, spec] of Object.entries(
-      modes as Record<string, unknown>,
-    )) {
+    for (const [name, spec] of Object.entries(modes as Record<string, unknown>)) {
       if (!spec || typeof spec !== "object") continue;
       for (const key of Object.keys(spec as Record<string, unknown>)) {
         if (!MODE_SPEC_KEYS.has(key)) unknown.push(`${name}.${key}`);
@@ -327,16 +308,13 @@ export type ModesRawSnapshot = {
  * falls back to defaults: the caller decides whether a corrupt or unreadable
  * file may be rewritten or must be preserved untouched.
  */
-export async function readModesSnapshot(
-  filePath: string,
-): Promise<ModesRawSnapshot> {
+export async function readModesSnapshot(filePath: string): Promise<ModesRawSnapshot> {
   let raw: string;
   try {
     raw = await fsp.readFile(filePath, "utf8");
   } catch (error) {
     const code = (error as { code?: string }).code;
-    if (code === "ENOENT")
-      return { status: "missing", raw: null, parsed: null };
+    if (code === "ENOENT") return { status: "missing", raw: null, parsed: null };
     return { status: "unreadable", raw: null, parsed: null };
   }
   try {
@@ -350,10 +328,7 @@ export async function readModesSnapshot(
   }
 }
 
-export async function saveModesFile(
-  filePath: string,
-  data: ModesFile,
-): Promise<void> {
+export async function saveModesFile(filePath: string, data: ModesFile): Promise<void> {
   await atomicWriteUtf8(filePath, JSON.stringify(data, null, 2) + "\n");
 }
 
@@ -377,10 +352,7 @@ export function computeModesPatch(
   if (includeCurrentMode && base.currentMode !== next.currentMode) {
     patch.currentMode = next.currentMode;
   }
-  const keys = new Set([
-    ...Object.keys(base.modes),
-    ...Object.keys(next.modes),
-  ]);
+  const keys = new Set([...Object.keys(base.modes), ...Object.keys(next.modes)]);
   const modesPatch: Record<ModeName, ModeSpecPatch | null> = {};
   for (const key of keys) {
     const a = base.modes[key];
@@ -398,8 +370,7 @@ export function computeModesPatch(
     if (JSON.stringify(a.roles ?? null) !== JSON.stringify(b.roles ?? null)) {
       diff.roles = b.roles === undefined ? null : b.roles;
     }
-    if (a.color !== b.color)
-      diff.color = b.color === undefined ? null : b.color;
+    if (a.color !== b.color) diff.color = b.color === undefined ? null : b.color;
     if (Object.keys(diff).length > 0) modesPatch[key] = diff;
   }
   if (Object.keys(modesPatch).length > 0) patch.modes = modesPatch;
@@ -415,15 +386,16 @@ export function applyModesPatch(target: ModesFile, patch: ModesPatch): void {
       delete target.modes[mode];
       continue;
     }
-    const targetSpec: Record<string, unknown> = (target.modes[mode] ??=
-      {}) as Record<string, unknown>;
+    const targetSpec: Record<string, unknown> = (target.modes[mode] ??= {}) as Record<
+      string,
+      unknown
+    >;
     for (const [key, value] of Object.entries(specPatch)) {
       if (value === null || value === undefined) {
         delete targetSpec[key];
       } else {
         // Deep-copy nested values (roles) so the target does not alias the patch source.
-        targetSpec[key] =
-          typeof value === "object" ? JSON.parse(JSON.stringify(value)) : value;
+        targetSpec[key] = typeof value === "object" ? JSON.parse(JSON.stringify(value)) : value;
       }
     }
   }

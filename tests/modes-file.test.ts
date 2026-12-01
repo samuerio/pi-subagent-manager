@@ -1,13 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import {
-  mkdtempSync,
-  mkdirSync,
-  rmSync,
-  writeFileSync,
-  readFileSync,
-  existsSync,
-} from "node:fs";
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync, readFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -215,8 +208,5 @@ test("unknownModesFields recurses into roles", () => {
       },
     },
   };
-  assert.deepEqual(unknownModesFields(parsed), [
-    "comment",
-    "work.roles.reviewer",
-  ]);
+  assert.deepEqual(unknownModesFields(parsed), ["comment", "work.roles.reviewer"]);
 });

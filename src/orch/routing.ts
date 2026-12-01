@@ -26,21 +26,15 @@ export function resolveRoleRouting(cwd: string, role: AgentRole): RoleRouting {
   try {
     parsed = JSON.parse(fs.readFileSync(modesPath, "utf-8"));
   } catch (error) {
-    throw new Error(
-      `modes.json: failed to read/parse ${modesPath}: ${(error as Error).message}`,
-    );
+    throw new Error(`modes.json: failed to read/parse ${modesPath}: ${(error as Error).message}`);
   }
 
   const currentMode = parsed?.currentMode;
   if (typeof currentMode !== "string" || !currentMode)
-    throw new Error(
-      `modes.json: "currentMode" must be a non-empty string in ${modesPath}`,
-    );
+    throw new Error(`modes.json: "currentMode" must be a non-empty string in ${modesPath}`);
   const modeSpec = parsed?.modes?.[currentMode];
   if (!modeSpec || typeof modeSpec !== "object")
-    throw new Error(
-      `modes.json: modes["${currentMode}"] is missing in ${modesPath}`,
-    );
+    throw new Error(`modes.json: modes["${currentMode}"] is missing in ${modesPath}`);
   const pin = modeSpec.roles?.[role];
   if (!pin || typeof pin !== "object")
     throw new Error(

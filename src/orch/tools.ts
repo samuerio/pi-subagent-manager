@@ -11,11 +11,7 @@ import type {
   TranscriptObservation,
   TranscriptSnapshot,
 } from "../types.ts";
-import {
-  OUTPUT_PAGE_CHARS,
-  OUTPUT_PREVIEW_CHARS,
-  SPAWN_BASE_FIELDS,
-} from "../types.ts";
+import { OUTPUT_PAGE_CHARS, OUTPUT_PREVIEW_CHARS, SPAWN_BASE_FIELDS } from "../types.ts";
 import type { Theme } from "@earendil-works/pi-coding-agent";
 import { stripTerminalSequences } from "@earendil-works/pi-tui";
 import {
@@ -55,8 +51,7 @@ function result(value: unknown) {
   };
 }
 
-const isActive = (thread: ThreadView) =>
-  thread.state === "starting" || thread.state === "running";
+const isActive = (thread: ThreadView) => thread.state === "starting" || thread.state === "running";
 
 /** Tail of the latest assistant text for the expanded live preview. */
 function assistantPreview(snapshot: TranscriptSnapshot): string | undefined {
@@ -89,8 +84,7 @@ function liveDetails(
 ): SpawnLiveDetails | undefined {
   const thread = snapshot.thread;
   if (!thread?.path) return undefined;
-  const recentCalls =
-    calls ?? snapshot.tools.map((tool) => captureToolCall(tool, process.cwd()));
+  const recentCalls = calls ?? snapshot.tools.map((tool) => captureToolCall(tool, process.cwd()));
   const preview = assistantPreview(snapshot);
   return {
     ...compact(thread),
@@ -116,27 +110,21 @@ async function runForeground(
   },
   type: string,
   signal: AbortSignal | undefined,
-  onUpdate: (partial: {
-    content: Array<{ type: "text"; text: string }>;
-    details: unknown;
-  }) => void,
+  onUpdate: (partial: { content: Array<{ type: "text"; text: string }>; details: unknown }) => void,
 ): Promise<SpawnLiveDetails> {
   const throttler = createLiveThrottler({
     heartbeatMs: LIVE_HEARTBEAT_MS,
     emit: (snapshot) => {
       // A driver rebuilds snapshot.tools per turn; accumulate across turns so
       // the trail stays continuous, resetting it when the driver is replaced.
-      if (generation !== undefined && snapshot.generation !== generation)
-        calls.clear();
+      if (generation !== undefined && snapshot.generation !== generation) calls.clear();
       generation = snapshot.generation;
       for (const tool of snapshot.tools)
         calls.set(tool.toolCallId, captureToolCall(tool, process.cwd()));
       const details = liveDetails(snapshot, [...calls.values()]);
       if (!details) return;
       onUpdate({
-        content: [
-          { type: "text", text: JSON.stringify(compact(details), null, 2) },
-        ],
+        content: [{ type: "text", text: JSON.stringify(compact(details), null, 2) }],
         details,
       });
     },
@@ -150,19 +138,13 @@ async function runForeground(
         path: params.path,
         type,
         task: params.task,
-        ...(params.description !== undefined
-          ? { description: params.description }
-          : {}),
-        ...(params.timeoutMs !== undefined
-          ? { timeoutMs: params.timeoutMs }
-          : {}),
+        ...(params.description !== undefined ? { description: params.description } : {}),
+        ...(params.timeoutMs !== undefined ? { timeoutMs: params.timeoutMs } : {}),
         // Foreground wait is manager behavior; the model's wait flag stays true.
         onStart: (started) => {
           if (!isActive(started) || !service.observeTranscript) return;
           observation = service
-            .observeTranscript(started.path, (snapshot) =>
-              throttler.push(snapshot),
-            )
+            .observeTranscript(started.path, (snapshot) => throttler.push(snapshot))
             .catch((error) => {
               // Live streaming is best-effort; the spawn itself must proceed.
               console.warn(
@@ -218,10 +200,7 @@ Spawns a \`${spec.name}\` child. A relative name forks the lexical parent verbat
  * model input. Spawn verbs are generated from the spec table so adding an agent
  * never touches this file.
  */
-export function agentTools(
-  getManager: () => ThreadManager,
-  caller: string,
-): ToolDefinition[] {
+export function agentTools(getManager: () => ThreadManager, caller: string): ToolDefinition[] {
   const threads = () => getManager().scope(caller);
   const make = (
     name: string,
@@ -240,8 +219,7 @@ export function agentTools(
     label: name,
     description,
     parameters,
-    execute: async (_id, params, signal, onUpdate) =>
-      execute(params, signal, onUpdate),
+    execute: async (_id, params, signal, onUpdate) => execute(params, signal, onUpdate),
   });
   /** Thread-management verbs share the spawn verbs' collapsed/report visuals. */
   const threadTool = (
@@ -254,19 +232,8 @@ export function agentTools(
     ...make(name, description, parameters, execute),
     renderCall: (args: unknown, theme: Theme) =>
       renderThreadCall(args, theme, name, renderOpts.steerUi === true),
-    renderResult: (
-      result: unknown,
-      options: unknown,
-      theme: Theme,
-      context?: unknown,
-    ) =>
-      renderThreadResult(
-        result,
-        options,
-        theme,
-        context,
-        renderOpts.steerUi === true,
-      ),
+    renderResult: (result: unknown, options: unknown, theme: Theme, context?: unknown) =>
+      renderThreadResult(result, options, theme, context, renderOpts.steerUi === true),
   });
 
   const spawnTools = listAgentSpecs().map((spec) => {
@@ -295,27 +262,18 @@ export function agentTools(
                       ? { description: params.description }
                       : {}),
                     ...(params.wait !== undefined ? { wait: params.wait } : {}),
-                    ...(params.timeoutMs !== undefined
-                      ? { timeoutMs: params.timeoutMs }
-                      : {}),
+                    ...(params.timeoutMs !== undefined ? { timeoutMs: params.timeoutMs } : {}),
                   },
                   signal,
                 ),
               ),
             );
           return result(
-            await runForeground(
-              service,
-              { ...params, task },
-              spec.name,
-              signal,
-              onUpdate,
-            ),
+            await runForeground(service, { ...params, task }, spec.name, signal, onUpdate),
           );
         },
       ),
-      renderCall: (args: unknown, theme: Theme) =>
-        renderSpawnCall(args, theme, toolName),
+      renderCall: (args: unknown, theme: Theme) => renderSpawnCall(args, theme, toolName),
       renderResult: renderSpawnResult,
     };
   });
@@ -326,14 +284,10 @@ export function agentTools(
       "Wait for a descendant to complete, fail, stop or pause. Paused means no final answer handback. Cancellation/timeouts do not stop the child; poll status or wait again.",
       Type.Object({
         path,
-        timeoutMs: Type.Optional(
-          Type.Integer({ minimum: 0, maximum: 3600000 }),
-        ),
+        timeoutMs: Type.Optional(Type.Integer({ minimum: 0, maximum: 3600000 })),
       }),
       async (params, signal) =>
-        result(
-          compact(await threads().wait(params.path, params.timeoutMs, signal)),
-        ),
+        result(compact(await threads().wait(params.path, params.timeoutMs, signal))),
     ),
     threadTool(
       "agent_steer",
@@ -343,8 +297,7 @@ export function agentTools(
         message: Type.Optional(
           Type.String({
             minLength: 1,
-            description:
-              "Input to send or resume with. Omit entirely for a timer-only re-arm.",
+            description: "Input to send or resume with. Omit entirely for a timer-only re-arm.",
           }),
         ),
         timeoutMs: Type.Optional(
@@ -357,15 +310,7 @@ export function agentTools(
         ),
       }),
       async (params) =>
-        result(
-          compact(
-            await threads().steer(
-              params.path,
-              params.message,
-              params.timeoutMs,
-            ),
-          ),
-        ),
+        result(compact(await threads().steer(params.path, params.message, params.timeoutMs))),
       { steerUi: true },
     ),
     threadTool(
@@ -373,11 +318,7 @@ export function agentTools(
       "Read a thread's status, including bounded child extension diagnostics, or list visible descendants. Root can inspect all trees. Completion and failure retain the session; pause retains it without final answer handback.",
       Type.Object({ path: Type.Optional(path) }),
       (params) =>
-        result(
-          params.path
-            ? compact(threads().get(params.path))
-            : threads().list().map(compact),
-        ),
+        result(params.path ? compact(threads().get(params.path)) : threads().list().map(compact)),
     ),
     make(
       "agent_update",
@@ -410,9 +351,7 @@ export function agentTools(
       Type.Object({
         path,
         offset: Type.Optional(Type.Integer({ minimum: 0 })),
-        limit: Type.Optional(
-          Type.Integer({ minimum: 1, maximum: OUTPUT_PREVIEW_CHARS }),
-        ),
+        limit: Type.Optional(Type.Integer({ minimum: 1, maximum: OUTPUT_PREVIEW_CHARS })),
       }),
       (params) => {
         const output = threads().output(params.path),

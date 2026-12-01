@@ -58,19 +58,12 @@ test("compose renders TARGET, the per-kind focus sentence, and self-sufficiency"
 
 test("the branch focus sentence carries the four-step merge-base algorithm", () => {
   const sentence = REVIEWER_FOCUS.branch("main");
-  assert.match(
-    sentence,
-    /Review the code changes against the base branch 'main'\./,
-  );
+  assert.match(sentence, /Review the code changes against the base branch 'main'\./);
   assert.match(sentence, /@{upstream}/);
   assert.match(sentence, /git merge-base HEAD/);
   assert.match(sentence, /git diff <mergeBase>/);
   assert.match(sentence, /agent_pause/);
-  for (const banned of [
-    "merge-base --all",
-    "origin/<base>",
-    "assembly of the diff",
-  ])
+  for (const banned of ["merge-base --all", "origin/<base>", "assembly of the diff"])
     assert.ok(!sentence.includes(banned), banned);
 });
 
@@ -87,10 +80,7 @@ test("a worktree ref re-aims the working-tree focus sentence at that worktree", 
 });
 
 test("compose rejects malformed input in the tool's voice", () => {
-  assert.throws(
-    () => composeReviewerTask({ target: "snapshot" }),
-    /target must be one of/,
-  );
+  assert.throws(() => composeReviewerTask({ target: "snapshot" }), /target must be one of/);
   // pr is no longer a kind, so its ref fails the vocabulary check, and every
   // rejection names the correct spelling to re-issue.
   assert.ok(targetRefError("pr", "123"));
@@ -99,8 +89,7 @@ test("compose rejects malformed input in the tool's voice", () => {
     /targetRef is required for target branch/,
   );
   assert.throws(
-    () =>
-      composeReviewerTask({ target: "working-tree", targetRef: "src/orch" }),
+    () => composeReviewerTask({ target: "working-tree", targetRef: "src/orch" }),
     /working-tree targetRef must be an absolute worktree path/,
   );
 });
@@ -108,21 +97,9 @@ test("compose rejects malformed input in the tool's voice", () => {
 test("parameters carry target/targetRef and never task", () => {
   const properties = (reviewerSpawnParameters as any).properties;
   assert.equal("task" in properties, false);
-  for (const key of [
-    "path",
-    "description",
-    "wait",
-    "timeoutMs",
-    "target",
-    "targetRef",
-  ])
+  for (const key of ["path", "description", "wait", "timeoutMs", "target", "targetRef"])
     assert.ok(key in properties, key);
-  assert.deepEqual(REVIEWER_TARGETS, [
-    "working-tree",
-    "branch",
-    "commit",
-    "paths",
-  ]);
+  assert.deepEqual(REVIEWER_TARGETS, ["working-tree", "branch", "commit", "paths"]);
   assert.doesNotMatch(JSON.stringify(properties.target), /pr/);
 });
 

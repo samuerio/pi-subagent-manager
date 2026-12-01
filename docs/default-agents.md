@@ -10,14 +10,14 @@ existing agent's history.
 
 ## The six agents
 
-| Agent       | Spawn tool        | Role        | Tool allowlist                                                               |
-| ----------- | ----------------- | ----------- | ---------------------------------------------------------------------------- |
-| `task`      | `task_spawn`      | `subagents` | read, write, edit, bash, grep, find, ls, progress/pause, plus its `playwright-cli` skill |
-| `finder`    | `finder_spawn`    | `subagents` | read, bash, grep, find, ls, progress/pause                                   |
-| `oracle`    | `oracle_spawn`    | `oracle`    | read, bash, grep, find, ls, progress/pause                                   |
-| `librarian` | `librarian_spawn` | `subagents` | read, bash, grep, find, ls, progress/pause, plus its `librarian` skill       |
-| `simplifier` | `simplifier_spawn` | `subagents` | read, write, edit, bash, grep, find, ls, progress/pause                      |
-| `reviewer`  | `reviewer_spawn`  | `subagents` | read, bash, grep, find, ls, progress/pause                                   |
+| Agent        | Spawn tool         | Role        | Tool allowlist                                                                           |
+| ------------ | ------------------ | ----------- | ---------------------------------------------------------------------------------------- |
+| `task`       | `task_spawn`       | `subagents` | read, write, edit, bash, grep, find, ls, progress/pause, plus its `playwright-cli` skill |
+| `finder`     | `finder_spawn`     | `subagents` | read, bash, grep, find, ls, progress/pause                                               |
+| `oracle`     | `oracle_spawn`     | `oracle`    | read, bash, grep, find, ls, progress/pause                                               |
+| `librarian`  | `librarian_spawn`  | `subagents` | read, bash, grep, find, ls, progress/pause, plus its `librarian` skill                   |
+| `simplifier` | `simplifier_spawn` | `subagents` | read, write, edit, bash, grep, find, ls, progress/pause                                  |
+| `reviewer`   | `reviewer_spawn`   | `subagents` | read, bash, grep, find, ls, progress/pause                                               |
 
 - **`task`** does the work: implementation, refactoring, debugging, and any bounded job. It searches
   with its own `grep`/`find`/`bash` and writes the change itself. It also carries the
@@ -50,9 +50,9 @@ ending its task, or stop at a turn boundary while keeping its session for a late
 An agent never carries a model. Each spec names a role, and the active mode in `modes.json` pins that
 role's provider, model, and thinking level:
 
-| Role        | Serves                                                            |
-| ----------- | ----------------------------------------------------------------- |
-| `oracle`    | `oracle_spawn`                                                    |
+| Role        | Serves                                                                                |
+| ----------- | ------------------------------------------------------------------------------------- |
+| `oracle`    | `oracle_spawn`                                                                        |
 | `subagents` | `task_spawn`, `finder_spawn`, `librarian_spawn`, `simplifier_spawn`, `reviewer_spawn` |
 
 A missing pin is a hard error that names the file and the missing field. See
@@ -79,14 +79,14 @@ easier to review than a cascade of `.md` and `.yml` layers. Practical changes:
 The optional **[lab] Nerd Font icons** [setting](settings.md#lab-nerd-font-icons-nerdfonticons) is off
 by default and requires a Nerd Font in your terminal. Each spec carries a literal glyph:
 
-| Agent       | Nerd Fonts identifier | Codepoint |
-| ----------- | --------------------- | --------- |
-| `task`      | `nf-fa-code`          | `U+F121`  |
-| `finder`    | `nf-fa-search`        | `U+F002`  |
-| `oracle`    | `nf-md-floor_plan`    | `U+F0821` |
-| `librarian` | `nf-fa-pencil`        | `U+F040`  |
+| Agent        | Nerd Fonts identifier | Codepoint |
+| ------------ | --------------------- | --------- |
+| `task`       | `nf-fa-code`          | `U+F121`  |
+| `finder`     | `nf-fa-search`        | `U+F002`  |
+| `oracle`     | `nf-md-floor_plan`    | `U+F0821` |
+| `librarian`  | `nf-fa-pencil`        | `U+F040`  |
 | `simplifier` | `nf-fa-magic`         | `U+F0D0`  |
-| `reviewer`  | `nf-fa-check`         | `U+F00C`  |
+| `reviewer`   | `nf-fa-check`         | `U+F00C`  |
 
 Codepoints were checked against the
 [official Nerd Fonts glyph mapping](https://raw.githubusercontent.com/ryanoasis/nerd-fonts/master/glyphnames.json).

@@ -26,9 +26,7 @@ test("the simplifier sits second to last, before the reviewer", () => {
 test("the simplifier reuses the worker role and its own display tokens", () => {
   assert.equal(simplifier.role, "subagents");
   assert.deepEqual(simplifier.skills, []);
-  assert.ok(
-    AGENT_COLORS.includes(simplifier.color as (typeof AGENT_COLORS)[number]),
-  );
+  assert.ok(AGENT_COLORS.includes(simplifier.color as (typeof AGENT_COLORS)[number]));
   assert.match(simplifier.icon ?? "", /^\p{Co}$/u);
   for (const spec of AGENT_SPECS) {
     if (spec.name === "simplifier") continue;
@@ -50,26 +48,14 @@ test("the simplifier may edit but never delegates", () => {
     "agent_pause",
   ])
     assert.ok(simplifier.tools.includes(tool), tool);
-  for (const tool of [
-    "agent_wait",
-    "agent_steer",
-    "agent_status",
-    "agent_output",
-    "agent_stop",
-  ])
+  for (const tool of ["agent_wait", "agent_steer", "agent_status", "agent_output", "agent_stop"])
     assert.equal(simplifier.tools.includes(tool), false, tool);
   for (const spec of AGENT_SPECS)
-    assert.equal(
-      simplifier.tools.includes(spawnToolName(spec.name)),
-      false,
-      spec.name,
-    );
+    assert.equal(simplifier.tools.includes(spawnToolName(spec.name)), false, spec.name);
 });
 
 test("simplifier_spawn swaps task for typed target params", () => {
-  const tool = spawnTools.find(
-    (candidate) => candidate.name === "simplifier_spawn",
-  );
+  const tool = spawnTools.find((candidate) => candidate.name === "simplifier_spawn");
   assert.ok(tool);
   assert.deepEqual(Object.keys((tool.parameters as any).properties).sort(), [
     "description",

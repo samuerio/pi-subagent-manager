@@ -76,12 +76,7 @@ test("no agent delegates; every agent reports progress and pauses", () => {
 
 test("no agent carries a model; routing is a role name", () => {
   for (const spec of AGENT_SPECS) {
-    for (const field of [
-      "model",
-      "models",
-      "thinkingLevel",
-      "modelSuggestions",
-    ]) {
+    for (const field of ["model", "models", "thinkingLevel", "modelSuggestions"]) {
       assert.equal(Object.hasOwn(spec, field), false, `${spec.name}: ${field}`);
     }
   }
@@ -92,7 +87,10 @@ test("no agent carries a model; routing is a role name", () => {
 
 test("only the librarian and the worker ship agent-specific skills", () => {
   const withSkills = AGENT_SPECS.filter((spec) => spec.skills.length > 0);
-  assert.deepEqual(withSkills.map((spec) => spec.name), ["task", "librarian"]);
+  assert.deepEqual(
+    withSkills.map((spec) => spec.name),
+    ["task", "librarian"],
+  );
   assert.deepEqual(
     getAgentSpec("task").skills.map((dir) => path.basename(dir)),
     ["playwright-cli"],

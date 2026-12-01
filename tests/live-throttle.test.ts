@@ -4,19 +4,13 @@ import type { TranscriptSnapshot, TranscriptToolState } from "../src/types.ts";
 import { createLiveThrottler } from "../src/orch/live-throttle.ts";
 
 let revision = 0;
-const tool = (
-  id: string,
-  state: TranscriptToolState["state"],
-): TranscriptToolState => ({
+const tool = (id: string, state: TranscriptToolState["state"]): TranscriptToolState => ({
   toolCallId: id,
   toolName: "read",
   args: {},
   state,
 });
-const snapshot = (
-  tools: TranscriptToolState[],
-  generation = 1,
-): TranscriptSnapshot => ({
+const snapshot = (tools: TranscriptToolState[], generation = 1): TranscriptSnapshot => ({
   revision: ++revision,
   generation,
   messages: [],
@@ -63,18 +57,10 @@ test("flush emits the latest snapshot once and stop clears state", () => {
   throttler.push(snapshot([tool("a", "running")]));
   throttler.flush();
   throttler.flush();
-  assert.equal(
-    emitted.length,
-    2,
-    "an already-emitted snapshot flushes only once",
-  );
+  assert.equal(emitted.length, 2, "an already-emitted snapshot flushes only once");
   // A metrics-only snapshot is newer but not fingerprint-worthy; flush surfaces it.
   throttler.push(snapshot([tool("a", "running")]));
-  assert.equal(
-    emitted.length,
-    2,
-    "metrics-only pushes stay quiet until flushed",
-  );
+  assert.equal(emitted.length, 2, "metrics-only pushes stay quiet until flushed");
   throttler.flush();
   assert.equal(emitted.length, 3, "flush surfaces the metrics-only frame");
   throttler.stop();
@@ -110,11 +96,7 @@ test("regressing revisions are dropped and a generation change resets the finger
   throttler.push(snapshot([], 2));
   assert.equal(emitted.length, 2, "generation change emits immediately");
   throttler.push(snapshot([], 2));
-  assert.equal(
-    emitted.length,
-    2,
-    "an identical fingerprint under the new generation stays quiet",
-  );
+  assert.equal(emitted.length, 2, "an identical fingerprint under the new generation stays quiet");
   throttler.stop();
 });
 

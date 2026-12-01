@@ -29,22 +29,12 @@ test("the reviewer sits last in the shipped roster", () => {
 test("the reviewer reuses the worker role and display tokens", () => {
   assert.equal(reviewer.role, "subagents");
   assert.deepEqual(reviewer.skills, []);
-  assert.ok(
-    AGENT_COLORS.includes(reviewer.color as (typeof AGENT_COLORS)[number]),
-  );
+  assert.ok(AGENT_COLORS.includes(reviewer.color as (typeof AGENT_COLORS)[number]));
   assert.match(reviewer.icon ?? "", /^\p{Co}$/u);
 });
 
 test("the reviewer may read and report but never write or delegate", () => {
-  for (const tool of [
-    "read",
-    "bash",
-    "grep",
-    "find",
-    "ls",
-    "agent_update",
-    "agent_pause",
-  ])
+  for (const tool of ["read", "bash", "grep", "find", "ls", "agent_update", "agent_pause"])
     assert.ok(reviewer.tools.includes(tool), tool);
   for (const tool of [
     "write",
@@ -57,11 +47,7 @@ test("the reviewer may read and report but never write or delegate", () => {
   ])
     assert.equal(reviewer.tools.includes(tool), false, tool);
   for (const spec of AGENT_SPECS)
-    assert.equal(
-      reviewer.tools.includes(spawnToolName(spec.name)),
-      false,
-      spec.name,
-    );
+    assert.equal(reviewer.tools.includes(spawnToolName(spec.name)), false, spec.name);
   // The roster is flat: no built-in agent delegates, so only /root orchestrates.
   assert.equal(getAgentSpec("task").tools.includes("finder_spawn"), false);
   assert.equal(getAgentSpec("task").tools.includes("reviewer_spawn"), false);
@@ -69,9 +55,7 @@ test("the reviewer may read and report but never write or delegate", () => {
 });
 
 test("reviewer_spawn swaps task for typed target params", () => {
-  const tool = spawnTools.find(
-    (candidate) => candidate.name === "reviewer_spawn",
-  );
+  const tool = spawnTools.find((candidate) => candidate.name === "reviewer_spawn");
   assert.ok(tool);
   const properties = (tool.parameters as any).properties;
   assert.deepEqual(Object.keys(properties).sort(), [
@@ -91,10 +75,7 @@ test("reviewer_spawn swaps task for typed target params", () => {
   assert.match(tool.description, /target: working-tree/);
   assert.match(tool.description, /targetRef: abc1234/);
   // The old prose channel is gone: no extra-instructions invitation either.
-  assert.doesNotMatch(
-    tool.description,
-    /Lines after the descriptor|extra instructions/,
-  );
+  assert.doesNotMatch(tool.description, /Lines after the descriptor|extra instructions/);
   assert.doesNotMatch(tool.description, /not supported|refuse|use \/review/i);
   // The rubric belongs to the child prompt only; per-turn tool descriptions stay small.
   assert.doesNotMatch(tool.description, /Review Guidelines/);

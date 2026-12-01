@@ -95,9 +95,7 @@ export async function withOfflineHarness(
      * harness writes, so a spec never carries a model.
      */
     specs?: AgentSpec[];
-    onRequest(
-      request: LoggedRequest,
-    ): AssistantMessage | Promise<AssistantMessage>;
+    onRequest(request: LoggedRequest): AssistantMessage | Promise<AssistantMessage>;
     scopedModels?: string[];
     managerSettings?: Partial<ManagerSettings>;
     builtinTools?: boolean;
@@ -109,9 +107,7 @@ export async function withOfflineHarness(
   },
   body: (harness: OfflineHarness) => Promise<void>,
 ): Promise<void> {
-  const directory = await mkdtemp(
-    path.join(os.tmpdir(), "pi-subagent-integration-"),
-  );
+  const directory = await mkdtemp(path.join(os.tmpdir(), "pi-subagent-integration-"));
   const previous = process.env.PI_CODING_AGENT_DIR;
   process.env.PI_CODING_AGENT_DIR = directory;
   const sessions = new Set<AgentSession>();
@@ -228,18 +224,30 @@ export async function withOfflineHarness(
         // sees the wire names a real anthropic request would carry.
         const ccNames = new Map(
           [
-            "Read", "Write", "Edit", "Bash", "Grep", "Glob", "AskUserQuestion",
-            "EnterPlanMode", "ExitPlanMode", "KillShell", "NotebookEdit", "Skill",
-            "Task", "TaskOutput", "TodoWrite", "WebFetch", "WebSearch",
+            "Read",
+            "Write",
+            "Edit",
+            "Bash",
+            "Grep",
+            "Glob",
+            "AskUserQuestion",
+            "EnterPlanMode",
+            "ExitPlanMode",
+            "KillShell",
+            "NotebookEdit",
+            "Skill",
+            "Task",
+            "TaskOutput",
+            "TodoWrite",
+            "WebFetch",
+            "WebSearch",
           ].map((name) => [name.toLowerCase(), name]),
         );
         const wireName = (name: string) =>
           api === "anthropic-messages" && options.oauth
             ? (ccNames.get(name.toLowerCase()) ?? name)
             : name;
-        const conversation = context.messages.filter(
-          (message) => message.role !== "system",
-        );
+        const conversation = context.messages.filter((message) => message.role !== "system");
         const payload =
           api === "anthropic-messages"
             ? {
@@ -269,10 +277,7 @@ export async function withOfflineHarness(
                 })),
               }
             : {
-                messages: [
-                  { role: "system", content: systemText },
-                  ...conversation,
-                ],
+                messages: [{ role: "system", content: systemText }, ...conversation],
                 tools: declaredTools.map((tool) => ({
                   type: "function",
                   function: {
@@ -289,24 +294,17 @@ export async function withOfflineHarness(
         // the parent's system bytes and carry the identity tail in a user
         // message. Nested forks copy their parent's tail, so take the last one.
         const searchable = `${system}\n${messagesText}`;
-        const lastMatch = (pattern: RegExp) =>
-          [...searchable.matchAll(pattern)].at(-1)?.[1];
+        const lastMatch = (pattern: RegExp) => [...searchable.matchAll(pattern)].at(-1)?.[1];
         const pathKey =
-          lastMatch(
-            /Your thread path is (\/[A-Za-z0-9_-]+(?:\/[A-Za-z0-9_-]+)*)/g,
-          ) ?? system;
+          lastMatch(/Your thread path is (\/[A-Za-z0-9_-]+(?:\/[A-Za-z0-9_-]+)*)/g) ?? system;
         const request: LoggedRequest = {
           call: requests.length + 1,
           pathCall: (byPath.get(pathKey) ?? 0) + 1,
           provider: model.provider,
           modelId: model.id,
-          path:
-            typeof pathKey === "string" && pathKey.startsWith("/")
-              ? pathKey
-              : null,
+          path: typeof pathKey === "string" && pathKey.startsWith("/") ? pathKey : null,
           lexicalParent:
-            lastMatch(/your lexical parent is (\/root(?:\/[A-Za-z0-9_-]+)*)/gi) ??
-            null,
+            lastMatch(/your lexical parent is (\/root(?:\/[A-Za-z0-9_-]+)*)/gi) ?? null,
           system,
           messagesText,
           toolNames: getCurrentTools(context.messages).map((tool) => tool.name),
@@ -370,17 +368,11 @@ export async function withOfflineHarness(
     });
     await runtime.setRuntimeApiKey("integration-test", "offline-runtime-key");
     const scopedModels = (
-      options.scopedModels ?? [
-        "integration-test/offline",
-        "integration-test/offline-alt",
-      ]
+      options.scopedModels ?? ["integration-test/offline", "integration-test/offline-alt"]
     ).map((identity) => {
       const slash = identity.indexOf("/");
       return {
-        model: runtime.getModel(
-          identity.slice(0, slash),
-          identity.slice(slash + 1),
-        )!,
+        model: runtime.getModel(identity.slice(0, slash), identity.slice(slash + 1))!,
       };
     });
 
@@ -423,16 +415,12 @@ export async function withOfflineHarness(
         onError: (error) => errors.push(error),
       });
       const enabled = options.managerSettings?.subagentMode !== "off";
-      const spawnTools = session
-        .getActiveToolNames()
-        .filter((name) => name.endsWith("_spawn"));
+      const spawnTools = session.getActiveToolNames().filter((name) => name.endsWith("_spawn"));
       assert.equal(spawnTools.length > 0, enabled);
       assert.equal(
         session
           .getAllTools()
-          .some(
-            (tool) => tool.name === "agent_steer" && tool.exposure !== "hidden",
-          ),
+          .some((tool) => tool.name === "agent_steer" && tool.exposure !== "hidden"),
         enabled,
       );
       return session;

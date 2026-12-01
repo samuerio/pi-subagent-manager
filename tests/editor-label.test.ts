@@ -53,11 +53,7 @@ test("a centered scroll indicator is preserved before the label", () => {
       borderColor: border,
       labelColor: color,
     });
-    assert.match(
-      lines[0]!,
-      new RegExp(`${"─".repeat(left)} ↑ 5 more <work>`),
-      `width ${width}`,
-    );
+    assert.match(lines[0]!, new RegExp(`${"─".repeat(left)} ↑ 5 more <work>`), `width ${width}`);
   }
 });
 

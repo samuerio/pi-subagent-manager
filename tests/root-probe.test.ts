@@ -101,7 +101,15 @@ function harness(options: HarnessOptions = {}) {
     ui: { setWorkingVisible: (visible: boolean) => workingVisible.push(visible) },
   } as unknown as ExtensionContext;
 
-  const { script, entries: _entries, modelApi, idle, contextUsage, settings, ...probeOptions } = options;
+  const {
+    script,
+    entries: _entries,
+    modelApi,
+    idle,
+    contextUsage,
+    settings,
+    ...probeOptions
+  } = options;
   const probe = registerRootProbe(pi, {
     capture,
     subagentMode: () => "opportunistic",
@@ -165,10 +173,16 @@ test("probe blanks only its own messages and tombstones them at turn_end", async
       for (const message of [mine, foreign, { role: "assistant", content: [], timestamp: 12 }]) {
         await hooks.get("message_start")?.({ type: "message_start", message }, ctx);
       }
-      await hooks.get("before_provider_request")?.({ type: "before_provider_request", payload }, ctx);
+      await hooks.get("before_provider_request")?.(
+        { type: "before_provider_request", payload },
+        ctx,
+      );
       blanked = await hooks.get("message_end")?.({ type: "message_end", message: mine }, ctx);
       // A message delivered into the run's startup window is not the probe's.
-      foreignBlanked = await hooks.get("message_end")?.({ type: "message_end", message: foreign }, ctx);
+      foreignBlanked = await hooks.get("message_end")?.(
+        { type: "message_end", message: foreign },
+        ctx,
+      );
       // The abort row is blanked by shape, never by error wording.
       await hooks.get("message_end")?.(
         {
@@ -187,7 +201,11 @@ test("probe blanks only its own messages and tombstones them at turn_end", async
       answered = await hooks.get("message_end")?.(
         {
           type: "message_end",
-          message: { role: "assistant", content: [{ type: "text", text: "ok" }], stopReason: "stop" },
+          message: {
+            role: "assistant",
+            content: [{ type: "text", text: "ok" }],
+            stopReason: "stop",
+          },
         },
         ctx,
       );
@@ -198,7 +216,10 @@ test("probe blanks only its own messages and tombstones them at turn_end", async
           context: {
             contextEntries: [
               { sourceEntry: { type: "message", id: "e-own", message: mine }, messages: [{}] },
-              { sourceEntry: { type: "message", id: "e-foreign", message: foreign }, messages: [{}] },
+              {
+                sourceEntry: { type: "message", id: "e-foreign", message: foreign },
+                messages: [{}],
+              },
             ],
           },
         },
@@ -236,10 +257,13 @@ test("probe refuses unsafe conditions without sending", async () => {
     ["pending root turn", { hasPendingRootTurn: () => true }],
     ["queued root message", { pendingMessages: true }],
     // 95_000 = contextWindow - reserveTokens; the real trigger is strict `>`.
-    ["context at the compaction threshold", {
-      contextUsage: { tokens: 95_001, contextWindow: 100_000, percent: 95 },
-      settings: { compaction: { enabled: true, reserveTokens: 5000 } },
-    }],
+    [
+      "context at the compaction threshold",
+      {
+        contextUsage: { tokens: 95_001, contextWindow: 100_000, percent: 95 },
+        settings: { compaction: { enabled: true, reserveTokens: 5000 } },
+      },
+    ],
 
     ["not idle", { idle: false }],
   ];

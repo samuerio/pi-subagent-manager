@@ -6,6 +6,7 @@ description: "Cache and refresh remote git repositories under ~/.cache/checkouts
 Use this skill when the user points you to a remote git repository (GitHub/GitLab/Bitbucket URLs, `git@...`, or `owner/repo` shorthand).
 
 The goal is to keep a reusable local checkout that is:
+
 - **stable** (predictable path)
 - **up to date** (periodic fetch + fast-forward when safe)
 - **efficient** (partial clone with `--filter=blob:none`, no repeated full clones)
@@ -35,6 +36,7 @@ bash checkout.sh https://github.com/mitsuhiko/minijinja --path-only
 ```
 
 The script will:
+
 1. Parse the repo reference into host/org/repo.
 2. Clone if missing.
 3. Reuse existing checkout if present.
