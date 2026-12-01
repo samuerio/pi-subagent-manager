@@ -38,14 +38,14 @@ The **Agents** widget above the input shows what's running. Open `/agents tree`,
 
 ## Built-in agents
 
-| Agent       | Tool               | Use it for                                              |
-| ----------- | ------------------ | ------------------------------------------------------- |
-| `task`      | `task_spawn`       | Implementation, debugging, and any delegatable work     |
-| `finder`    | `finder_spawn`     | Codebase search: behavior, call sites, patterns         |
-| `oracle`    | `oracle_spawn`     | Planning, architecture, diagnosis, deep reasoning       |
-| `librarian` | `librarian_spawn`  | Understanding repositories outside this workspace       |
+| Agent        | Tool               | Use it for                                               |
+| ------------ | ------------------ | -------------------------------------------------------- |
+| `task`       | `task_spawn`       | Implementation, debugging, and any delegatable work      |
+| `finder`     | `finder_spawn`     | Codebase search: behavior, call sites, patterns          |
+| `oracle`     | `oracle_spawn`     | Planning, architecture, diagnosis, deep reasoning        |
+| `librarian`  | `librarian_spawn`  | Understanding repositories outside this workspace        |
 | `simplifier` | `simplifier_spawn` | Polishing recent changes in place, behavior unchanged    |
-| `reviewer`  | `reviewer_spawn`   | Reviewing a change with prioritized findings and verdict |
+| `reviewer`   | `reviewer_spawn`   | Reviewing a change with prioritized findings and verdict |
 
 Each spawn tool is one fixed agent, so there is no `type` to choose and no agent listing to fetch.
 All six are defined as code in [`src/agents/specs.ts`](src/agents/specs.ts): modify that file to change an

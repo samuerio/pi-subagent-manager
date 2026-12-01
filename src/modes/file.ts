@@ -214,8 +214,8 @@ export async function atomicWriteUtf8(
     const code = (error as { code?: string }).code;
     // Windows: rename can't overwrite. Copy over the destination instead of
     // unlink+rename. The copy is NOT atomic (a mid-copy crash can leave a
-    // truncated destination), but the tmp file is preserved for diagnosis and
-    // no path leaves both old and new content missing.
+    // truncated destination), but the tmp file is removed in finally and no
+    // path leaves both old and new content missing.
     if (code === "EEXIST" || code === "EPERM") {
       try {
         await fsp.copyFile(tmpPath, filePath);
