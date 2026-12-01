@@ -1245,3 +1245,62 @@ test("Actions View actions open the read-only pager with the full text", async (
   assert.ok(body.includes("task TARGET: file.ts"), body.join(" | "));
   assert.ok(body.includes("Second line"), body.join(" | "));
 });
+test("Actions Stop on a settled leaf notifies instead of a silent no-op", async () => {
+  const threads = [
+    thread("/root/a", { parent: "/root", state: "completed", output: "answer" }),
+  ];
+  const notifications: Array<[string, string]> = [];
+  const stops: string[] = [];
+  const controller = {
+    list: () => threads,
+    get: (path: string) => threads.find((item) => item.path === path)!,
+    stop: async (path: string) => {
+      stops.push(path);
+      return threads.find((item) => item.path === path)!;
+    },
+  } as unknown as ThreadController;
+  let menus = 0;
+  const ctx = uiContext({
+    select: async (_title: string, options: string[]) => {
+      menus++;
+      assert.equal(options[4], "Stop", "no Children entry for a childless thread");
+      return menus === 1 ? "Stop" : "Back";
+    },
+    confirm: async () => true,
+    notify: (message: string, kind: string) => notifications.push([message, kind]),
+  });
+  await showThreads(ctx, controller, "/root/a");
+  assert.deepEqual(stops, ["/root/a"], "the settled target is still routed through stop()");
+  assert.equal(notifications.length, 1);
+  assert.match(notifications[0]![0], /is already completed; nothing to stop/);
+  assert.equal(notifications[0]![1], "info");
+});
+
+test("Actions Stop on a settled parent with live descendants does not claim nothing happened", async () => {
+  const threads = [
+    thread("/root/a", { parent: "/root", state: "completed", output: "answer" }),
+    thread("/root/a/b", { parent: "/root/a", state: "running" }),
+  ];
+  const notifications: Array<[string, string]> = [];
+  const stops: string[] = [];
+  const controller = {
+    list: () => threads,
+    get: (path: string) => threads.find((item) => item.path === path)!,
+    stop: async (path: string) => {
+      stops.push(path);
+      return threads.find((item) => item.path === path)!;
+    },
+  } as unknown as ThreadController;
+  let menus = 0;
+  const ctx = uiContext({
+    select: async (_title: string, _options: string[]) => {
+      menus++;
+      return menus === 1 ? "Stop" : "Back";
+    },
+    confirm: async () => true,
+    notify: (message: string, kind: string) => notifications.push([message, kind]),
+  });
+  await showThreads(ctx, controller, "/root/a");
+  assert.deepEqual(stops, ["/root/a"], "the real cascade went through stop()");
+  assert.equal(notifications.length, 0, "stop did real work on descendants: no notify");
+});

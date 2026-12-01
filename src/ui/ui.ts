@@ -467,6 +467,9 @@ export function updateWidget(
   );
 }
 
+/** Matches ThreadManager's settled states: stop() never re-stops these. */
+const SETTLED_STATES = new Set(["completed", "failed", "stopped"]);
+
 export async function showThreads(
   ctx: ExtensionContext,
   controller: ThreadController,
@@ -540,8 +543,23 @@ export async function showThreads(
             "Stop thread",
             `Stop ${sanitizeText(selectedPath)} and its descendants?`,
           )
-        )
+        ) {
+          const before = controller.get(selectedPath);
+          // stop() preserves a settled target's final answer, so a settled leaf
+          // with no live descendants is a true no-op; say so instead of letting
+          // the menu re-render identically and read as a broken action.
+          const activeDescendants = controller.list().some(
+            (item) =>
+              item.path.startsWith(`${selectedPath}/`) &&
+              (item.state === "starting" || item.state === "running"),
+          );
           await controller.stop(selectedPath);
+          if (SETTLED_STATES.has(before.state) && !activeDescendants)
+            ctx.ui.notify(
+              `${sanitizeText(selectedPath)} is already ${before.state}; nothing to stop.`,
+              "info",
+            );
+        }
       } else if (action === "Children") {
         const labels = children.map(
           (child) =>
