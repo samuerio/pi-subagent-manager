@@ -1,16 +1,17 @@
 import {
   composeTargetTask,
   type TargetFocus,
+  TARGET_KINDS,
   targetParameters,
   targetRefError as sharedTargetRefError,
 } from "../targets.ts";
 
 /**
- * The simplifier writes, so its vocabulary is narrower than the reviewer's:
- * only scopes that resolve to the current checkout. Descriptors must stay in
- * step with the child's "Parse the target" section.
+ * The reviewer's dispatch vocabulary, shared through `TARGET_KINDS` in
+ * src/agents/targets.ts; descriptors must stay in step with the child's
+ * "Parse the target" section.
  */
-export const SIMPLIFIER_TARGETS = ["working-tree", "branch", "paths"] as const;
+export const SIMPLIFIER_TARGETS = TARGET_KINDS;
 
 /**
  * Per-kind scope sentences for the composed first message, sourced from the
@@ -20,22 +21,22 @@ export const SIMPLIFIER_TARGETS = ["working-tree", "branch", "paths"] as const;
 export const SIMPLIFIER_FOCUS: Record<(typeof SIMPLIFIER_TARGETS)[number], TargetFocus> = {
   "working-tree": (ref) =>
     ref === undefined
-      ? "Polish the current code changes (staged, unstaged and untracked files)."
-      : `Polish the current code changes (staged, unstaged and untracked files) in the worktree at ${ref} (a worktree of the current repository).`,
+      ? "Report simplification findings for the current code changes (staged, unstaged and untracked files)."
+      : `Report simplification findings for the current code changes (staged, unstaged and untracked files) in the worktree at ${ref} (a worktree of the current repository).`,
   branch: (ref) =>
-    `Polish the files this branch touched against '${ref}', in the current checkout.`,
+    `Report simplification findings for the files this branch touched against '${ref}', in the current checkout.`,
+  commit: (ref) => `Report simplification findings for the change introduced by commit '${ref}'.`,
   paths: (ref) =>
-    `Polish these files or directories as they stand: ${ref}; there is no diff to compare against.`,
+    `Report simplification findings for these files or directories as they stand: ${ref}; there is no diff to compare against.`,
 };
 
 /**
  * Parameters for the simplifier's spawn verb: typed target instead of a free
- * `task`, so scope claims and pasted diffs never reach the editor.
+ * `task`, so scope claims and pasted diffs never reach the reviewer.
  */
 export const simplifierSpawnParameters = targetParameters(
   SIMPLIFIER_TARGETS,
-  "What to polish, mapped to the child's TARGET descriptor. working-tree: omit targetRef for the current checkout or pass an absolute worktree path; branch: base branch name; paths: comma-separated paths.",
-  "Value for the target: 'main' for branch, 'src/orch,docs/' for paths, '/path/to/worktree' for working-tree (a worktree of the current repository). Omit for the current checkout's working tree.",
+  "What to review for simplification findings, mapped to the child's TARGET descriptor. working-tree: omit targetRef for the current checkout or pass an absolute worktree path; branch: base branch name; commit: git SHA; paths: comma-separated paths.",
 );
 
 /** Ref grammar bound to the simplifier's vocabulary; same voice as the tool's errors. */
@@ -46,7 +47,7 @@ export function targetRefError(target: string, ref: string | undefined): string 
 /**
  * The simplifier's first message: TARGET descriptor, focus sentence,
  * self-sufficiency rule. A malformed target throws here, before any child
- * starts and before any file is edited.
+ * starts.
  */
 export function composeSimplifierTask(params: { target: string; targetRef?: string }): string {
   return composeTargetTask(params, {

@@ -332,17 +332,22 @@ Spawns a reviewer that resolves the target itself. You choose only what to revie
 
 The reviewer reads the repo itself, so there is no prose channel: do not describe the change, paste diffs, or state that it is correct or verified. \`description\` is a UI label the reviewer never sees. Findings carry [P0]-[P3] tags and the final message opens with a verdict, so read it instead of steering. Use this for a findings-based review of a change (diff or snapshot); oracle_spawn for design and planning questions; task_spawn when fixes are also needed.`;
 
-/** Shared search surface for the advisory and lookup agents (read-only behavior is prompt-enforced for reviewer/librarian, not allowlist-enforced). */
+/**
+ * Shared search surface for every non-worker agent. File-tool writability is
+ * allowlist-enforced: `task` is the only spec that carries `edit`/`write`.
+ * `bash` is in every allowlist, so command-level read-only behavior stays
+ * prompt-enforced.
+ */
 const READ_ONLY_TOOLS = [...REPORT_TOOLS, "read", "bash", "grep", "find", "ls"];
-export const SIMPLIFIER_DESCRIPTION = `Simplifies and refines code for clarity, consistency, and maintainability while preserving all functionality.
+export const SIMPLIFIER_DESCRIPTION = `Identifies and reports simplification opportunities: clarity, consistency, redundancy, and maintainability findings that preserve exact behavior.
 
-Spawns an editor that polishes recent changes in place; unlike reviewer_spawn it edits the working tree, so a pending review diff is stale after a run.
-It resolves its own scope from git state. You choose only what to polish:
+Spawns a read-only reviewer that reports findings instead of editing, so it can run alongside reviewer_spawn on the same target. You choose only what to review:
 - \`target: working-tree\` for uncommitted changes (omit targetRef)
 - \`target: branch\` + \`targetRef: main\` for what this branch touched against a base
+- \`target: commit\` + \`targetRef: abc1234\` for one commit
 - \`target: paths\` + \`targetRef: src/orch,docs/\` for these files or directories as they stand
 
-The simplifier reads the repo itself, so there is no prose channel: naming a scope is all you can hand it, never background, pasted diffs or conclusions. \`description\` is a UI label the simplifier never sees. Behavior-changing work is not for it; larger refactors stay in task_spawn. Judge the polished result with reviewer_spawn afterwards.`;
+The simplifier reads the repo itself: there is no prose channel beyond naming the scope. Each finding carries its location, a summary, evidence, concrete cost, a recommended fix, and the behavior the fix must preserve; you or a task child apply them and run the tests. Behavior-changing work is not for it; bugs belong to reviewer_spawn.`;
 
 /**
  * The six built-in agents, in registration order. Adding an agent means adding
@@ -395,13 +400,13 @@ export const AGENT_SPECS: readonly AgentSpec[] = [
     description: SIMPLIFIER_DESCRIPTION,
     systemPrompt: SIMPLIFIER_SYSTEM_PROMPT,
     // Typed target params like the reviewer: scope claims and pasted diffs
-    // never reach an agent that is about to edit files.
+    // never reach a read-only reviewer whose findings must stand alone.
     parameters: simplifierSpawnParameters,
     composeTask: composeSimplifierTask,
     role: "subagents",
     color: "syntaxKeyword",
     icon: "\u{f0d0}",
-    tools: [...READ_ONLY_TOOLS, "edit", "write"],
+    tools: [...READ_ONLY_TOOLS],
     skills: [],
   },
   {

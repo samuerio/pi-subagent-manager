@@ -44,7 +44,7 @@ The **Agents** widget above the input shows what's running. Open `/agents tree`,
 | `finder`     | `finder_spawn`     | Codebase search: behavior, call sites, patterns          |
 | `oracle`     | `oracle_spawn`     | Planning, architecture, diagnosis, deep reasoning        |
 | `librarian`  | `librarian_spawn`  | Understanding repositories outside this workspace        |
-| `simplifier` | `simplifier_spawn` | Polishing recent changes in place, behavior unchanged    |
+| `simplifier` | `simplifier_spawn` | Simplification findings for recent changes, read-only    |
 | `reviewer`   | `reviewer_spawn`   | Reviewing a change with prioritized findings and verdict |
 
 Each spawn tool is one fixed agent, so there is no `type` to choose and no agent listing to fetch.

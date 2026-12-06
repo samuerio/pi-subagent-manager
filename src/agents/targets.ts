@@ -4,9 +4,17 @@ import { SPAWN_BASE_FIELDS } from "../types.ts";
 /**
  * The shared grammar of the target-resolver agents (reviewer, simplifier):
  * typed target params instead of a free-form `task`, a code-composed first
- * message. Each agent's `<agent>/target.ts` narrows this to its own
- * vocabulary.
+ * message. TARGET_KINDS and TARGET_REF_DESCRIPTION are the vocabulary every
+ * resolver shares; each agent's `<agent>/target.ts` keeps only its own
+ * descriptions and focus sentences.
  */
+
+/** The four TARGET kinds every resolver accepts; REF_GRAMMAR pins each ref's shape. */
+export const TARGET_KINDS = ["working-tree", "branch", "commit", "paths"] as const;
+
+/** The shared targetRef hint, shown verbatim in every resolver's tool schema. */
+export const TARGET_REF_DESCRIPTION =
+  "Value for the target: 'main' for branch, 'abc1234' for commit, 'src/orch,docs/' for paths, '/path/to/worktree' for working-tree (a worktree of the current repository). Omit for the current checkout's working tree.";
 
 /** One per-kind sentence for the composed first message; `ref` arrives trimmed. */
 export type TargetFocus = (ref?: string) => string;
@@ -19,7 +27,7 @@ export type TargetFocus = (ref?: string) => string;
 export function targetParameters(
   targets: readonly string[],
   targetDescription: string,
-  refDescription: string,
+  refDescription: string = TARGET_REF_DESCRIPTION,
 ): TSchema {
   return Type.Object({
     ...SPAWN_BASE_FIELDS,

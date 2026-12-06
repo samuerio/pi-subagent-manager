@@ -4,21 +4,21 @@ Use [commands](#commands) to manage agents yourself, or let the main agent use t
 
 ## Model-facing tools
 
-| Tool               | Purpose                                                                         |
-| ------------------ | ------------------------------------------------------------------------------- |
-| `task_spawn`       | Start a `task` child. Waits by default.                                         |
-| `finder_spawn`     | Start a `finder` child (code search).                                           |
-| `oracle_spawn`     | Start an `oracle` child (reasoning advisor).                                    |
-| `librarian_spawn`  | Start a `librarian` child (external repositories).                              |
-| `simplifier_spawn` | Start a `simplifier` child (in-place polish). Typed `target`/`targetRef` below. |
-| `reviewer_spawn`   | Start a `reviewer` child. Typed `target`/`targetRef` below.                     |
-| `agent_wait`       | Wait for settlement; optional `timeoutMs`                                       |
-| `agent_steer`      | Send `{path, message?, timeoutMs?}`; queues/resumes and/or re-arms timeout      |
-| `agent_status`     | Inspect one path or list visible threads                                        |
-| `agent_update`     | Child: report progress                                                          |
-| `agent_pause`      | Child: pause without an answer                                                  |
-| `agent_stop`       | Cancel a descendant and its subtree                                             |
-| `agent_output`     | Page through long final answers by character offset                             |
+| Tool               | Purpose                                                                                 |
+| ------------------ | --------------------------------------------------------------------------------------- |
+| `task_spawn`       | Start a `task` child. Waits by default.                                                 |
+| `finder_spawn`     | Start a `finder` child (code search).                                                   |
+| `oracle_spawn`     | Start an `oracle` child (reasoning advisor).                                            |
+| `librarian_spawn`  | Start a `librarian` child (external repositories).                                      |
+| `simplifier_spawn` | Start a `simplifier` child (simplification findings). Typed `target`/`targetRef` below. |
+| `reviewer_spawn`   | Start a `reviewer` child. Typed `target`/`targetRef` below.                             |
+| `agent_wait`       | Wait for settlement; optional `timeoutMs`                                               |
+| `agent_steer`      | Send `{path, message?, timeoutMs?}`; queues/resumes and/or re-arms timeout              |
+| `agent_status`     | Inspect one path or list visible threads                                                |
+| `agent_update`     | Child: report progress                                                                  |
+| `agent_pause`      | Child: pause without an answer                                                          |
+| `agent_stop`       | Cancel a descendant and its subtree                                                     |
+| `agent_output`     | Page through long final answers by character offset                                     |
 
 Every spawn verb takes the same `{path, description, wait?, timeoutMs?}` object. There is no
 `type` field: the tool name _is_ the agent, so a child can only start agents its own allowlist
@@ -80,20 +80,23 @@ running `gh`/`git`, and the spawn side composes its message without running comm
 
 ### Simplifier targets
 
-`simplifier_spawn` polishes through the same typed `target`/`targetRef` parameters, resolving the
-scope itself and editing in place, so its vocabulary is narrower than the reviewer's:
+`simplifier_spawn` reviews through the same typed `target`/`targetRef` parameters and the same
+four kinds as the reviewer, resolving the scope itself but never editing:
 
-| target + targetRef                        | Polishes                                                       |
+| target + targetRef                        | Reports simplification findings for                            |
 | ----------------------------------------- | -------------------------------------------------------------- |
 | `working-tree` (no ref)                   | Uncommitted changes: staged, unstaged and untracked files      |
 | `working-tree` + `targetRef: /path/to/wt` | That worktree's uncommitted changes                            |
 | `branch` + `targetRef: main`              | What this branch touched against a base, current checkout only |
+| `commit` + `targetRef: abc1234`           | One commit                                                     |
 | `paths` + `targetRef: src/orch,docs/`     | Those files or directories as they stand                       |
 
-No `commit` and no `pr` target exist for the simplifier: an unusable descriptor makes it pause
-and ask rather than fall back to the default. It runs one pass, may create files only as
-move-extractions from existing ones, never mutates git state, and reports every edit with a reason,
-the verification commands it ran before and after, and zero edits as a valid outcome.
+No `pr` target exists: an unusable descriptor makes the simplifier pause and ask rather than
+fall back to the default. It runs one read-only pass, never mutates git state, and reports each
+finding with its location, a summary, evidence, concrete cost, a recommended fix, and the behavior
+the fix must preserve; zero findings is a valid outcome, stated as the exact line
+`No actionable simplification findings.` Because it is read-only like the reviewer, the two can
+run in parallel on the same target; whoever applies the findings runs the project's tests.
 See [built-in agents](default-agents.md#the-six-agents) for the rubric behind it.
 
 The reviewer stays read-only by instruction (the allowlist still carries bash, so read-only is

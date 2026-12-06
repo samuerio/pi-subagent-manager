@@ -1,6 +1,7 @@
 import {
   composeTargetTask,
   type TargetFocus,
+  TARGET_KINDS,
   targetParameters,
   targetRefError as sharedTargetRefError,
 } from "../targets.ts";
@@ -14,7 +15,7 @@ import {
  * resolve one honestly either, so the whole entry was dropped with the
  * reviewer-focus-alignment spec.
  */
-export const REVIEWER_TARGETS = ["working-tree", "branch", "commit", "paths"] as const;
+export const REVIEWER_TARGETS = TARGET_KINDS;
 
 /**
  * Per-kind focus sentences for the composed first message, transplanted from
@@ -48,7 +49,6 @@ export const REVIEWER_FOCUS: Record<(typeof REVIEWER_TARGETS)[number], TargetFoc
 export const reviewerSpawnParameters = targetParameters(
   REVIEWER_TARGETS,
   "What to review, mapped to the child's TARGET descriptor. working-tree: omit targetRef for the current checkout or pass an absolute worktree path; branch: base branch name; commit: SHA; paths: comma-separated paths.",
-  "Value for the target: 'main' for branch, 'abc1234' for commit, 'src/orch,docs/' for paths, '/path/to/worktree' for working-tree (a worktree of the current repository). Omit for the current checkout's working tree.",
 );
 
 /** Ref grammar bound to the reviewer's vocabulary; same voice as the tool's errors. */

@@ -16,7 +16,7 @@ existing agent's history.
 | `finder`     | `finder_spawn`     | `subagents` | read, bash, grep, find, ls, progress/pause                                               |
 | `oracle`     | `oracle_spawn`     | `oracle`    | read, bash, grep, find, ls, progress/pause                                               |
 | `librarian`  | `librarian_spawn`  | `subagents` | read, bash, grep, find, ls, progress/pause, plus its `librarian` skill                   |
-| `simplifier` | `simplifier_spawn` | `subagents` | read, write, edit, bash, grep, find, ls, progress/pause                                  |
+| `simplifier` | `simplifier_spawn` | `subagents` | read, bash, grep, find, ls, progress/pause                                               |
 | `reviewer`   | `reviewer_spawn`   | `subagents` | read, bash, grep, find, ls, progress/pause                                               |
 
 - **`task`** does the work: implementation, refactoring, debugging, and any bounded job. It searches
@@ -32,11 +32,13 @@ existing agent's history.
   `read`/`grep`/`find`/`bash`, but hands exhaustive codebase sweeps to `finder_spawn`.
 - **`librarian`** understands repositories outside the workspace, locally or by cloning through its
   skill's `checkout.sh`.
-- **`simplifier`** polishes a change in place: behavior stays exact, clarity and consistency improve,
-  and conventions come from `AGENTS.md`. It takes a typed `target` (`working-tree`, `branch`,
-  `paths`) plus `targetRef`; it runs a single pass, reports every edit with a reason plus the
-  commands it ran, and treats zero edits as a valid outcome. It may write files but never mutates
-  git state; new files are only move-extractions from existing ones.
+- **`simplifier`** reports simplification findings instead of editing: behavior stays exact, and
+  every finding carries its location, a summary, evidence, concrete cost, a recommended fix, and
+  the behavior the fix must preserve. It takes a typed `target` (`working-tree`, `branch`,
+  `commit`, `paths`) plus `targetRef`, reads `AGENTS.md` for conventions, and runs a single
+  read-only pass that treats zero findings as a valid outcome. It never edits files and never
+  mutates git state, so it can run alongside `reviewer_spawn` on the same target; whoever
+  applies the findings (the parent or a `task` child) runs the project's tests.
 - **`reviewer`** reviews a change against a fixed rubric and returns prioritized findings with a
   verdict. It resolves the diff itself: its typed `target` is one of
   `working-tree`, `branch`, `commit`, `paths` (plus `targetRef`), and the prompt tells it to read
@@ -95,13 +97,15 @@ Roles may share a glyph if you edit the table; the shipped six are distinct.
 ## Why these agents
 
 The roster is deliberately small: one worker, one searcher, one advisor, one reader of foreign
-repositories, one editor, and one reviewer. `task` covers the implementation work that used to be
-split across several roles, and `oracle` is the only agent on the advisor role, so a strong reasoning
-model can be budgeted for it alone. `reviewer` shares the worker role because reviewing is a
-diff-shaped task, not a reasoning budget problem; move it to `oracle` in `src/agents/specs.ts` if
-you want a stronger model to review. `simplifier` is the writable counterpart of `reviewer`: whoever
-implements (the parent or a `task` child) can hand its result in for polish, then back to
-`reviewer` to judge.
+repositories, one simplification reviewer, and one correctness reviewer. `task` covers the
+implementation work that used to be split across several roles, and `oracle` is the only agent on
+the advisor role, so a strong reasoning model can be budgeted for it alone. `reviewer` shares the
+worker role because reviewing is a diff-shaped task, not a reasoning budget problem; move it to
+`oracle` in `src/agents/specs.ts` if you want a stronger model to review. `simplifier` is the
+quality counterpart of `reviewer`: both are read-only and resolve the same typed targets, so they
+can run in parallel on one change. `simplifier` proposes (clarity, reuse, and consistency
+findings) and whoever implements (the parent or a `task` child) disposes: validates, applies the
+findings, and runs the project's tests.
 
 The reviewer's rubric is a copy of the author's standalone review extension, which in turn adapts
 Codex's review prompt. There is no shared code between the two, so the copy in

@@ -35,19 +35,10 @@ test("the simplifier reuses the worker role and its own display tokens", () => {
   }
 });
 
-test("the simplifier may edit but never delegates", () => {
-  for (const tool of [
-    "read",
-    "write",
-    "edit",
-    "bash",
-    "grep",
-    "find",
-    "ls",
-    "agent_update",
-    "agent_pause",
-  ])
+test("the simplifier is read-only and never delegates", () => {
+  for (const tool of ["read", "bash", "grep", "find", "ls", "agent_update", "agent_pause"])
     assert.ok(simplifier.tools.includes(tool), tool);
+  for (const tool of ["write", "edit"]) assert.equal(simplifier.tools.includes(tool), false, tool);
   for (const tool of ["agent_wait", "agent_steer", "agent_status", "agent_output", "agent_stop"])
     assert.equal(simplifier.tools.includes(tool), false, tool);
   for (const spec of AGENT_SPECS)
@@ -69,9 +60,10 @@ test("simplifier_spawn swaps task for typed target params", () => {
   assert.ok(simplifier.parameters);
   assert.ok(simplifier.composeTask);
   assert.equal("task" in (tool.parameters as any).properties, false);
-  assert.match(tool.description, /Simplifies and refines code/);
+  assert.match(tool.description, /Identifies and reports simplification opportunities/);
   assert.match(tool.description, /target: working-tree/);
   assert.match(tool.description, /targetRef: main/);
+  assert.match(tool.description, /targetRef: abc1234/);
   assert.match(tool.description, /targetRef: src\/orch/);
   // The old prose channel is gone: no extra-instructions invitation either.
   assert.doesNotMatch(tool.description, /Extra lines after the descriptor/);
@@ -95,7 +87,8 @@ test("the simplifier prompt carries the procedure before the rubric", () => {
     "## 1. Parse the target",
     "## 2. Resolve the scope yourself",
     "## 3. Guardrails",
-    "## 4. Reply contract",
+    "## 4. Verify and consolidate findings",
+    "## 5. Reply contract",
     "## When the target stays ambiguous",
     "# Simplification Guidelines",
     "## 1. Preserve Functionality",
@@ -105,7 +98,7 @@ test("the simplifier prompt carries the procedure before the rubric", () => {
     "## 5. Focus Scope",
   ])
     assert.ok(prompt.includes(heading), heading);
-  assert.ok(prompt.length < 12000, String(prompt.length));
+  assert.ok(prompt.length < 11500, String(prompt.length));
 });
 
 test("guardrails and reply contract match how the manager runs a child", () => {
@@ -115,19 +108,25 @@ test("guardrails and reply contract match how the manager runs a child", () => {
     "git diff HEAD",
     "git rev-parse --verify",
     "git merge-base --all",
+    "git show --stat <sha>",
     "AGENTS.md",
     "agent_pause",
+    "Read-only",
     "Behavior stays exact",
     "Never mutate git state",
-    "New files only as move-extraction",
     "Tests are not the object",
     "One pass",
     "Only your last message is handed back",
     "`agent_update` included",
-    "zero edits is a valid outcome",
+    "same line or mechanism",
+    "Do not invent findings to satisfy a quota",
+    "No actionable simplification findings.",
   ])
     assert.ok(prompt.includes(fragment), fragment);
-  // The write targets are pull-request shaped or session shaped; neither exists here.
+  // The old editor rules existed only to bound writes; the writes are gone.
+  assert.doesNotMatch(prompt, /move-extraction only|New files only as move-extraction/);
+  assert.doesNotMatch(prompt, /baseline/);
+  // The reviewer targets are pull-request shaped or session shaped; neither exists here.
   assert.doesNotMatch(prompt, /current session/);
   assert.doesNotMatch(prompt, /pr:</);
   // Language is the caller's, not the package author's.
@@ -142,6 +141,7 @@ test("the rubric keeps the authored taste sections near-verbatim", () => {
     "Choose clarity over brevity",
     "Maintain Balance",
     'Prioritize "fewer lines" over readability',
+    "Do not modify code. Report findings only.",
   ])
     assert.ok(prompt.includes(fragment), fragment);
 });
