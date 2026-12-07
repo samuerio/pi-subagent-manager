@@ -107,6 +107,7 @@ async function runForeground(
     description?: string;
     timeoutMs?: number;
     wait?: boolean;
+    systemPrompt?: string;
   },
   type: string,
   signal: AbortSignal | undefined,
@@ -140,6 +141,7 @@ async function runForeground(
         task: params.task,
         ...(params.description !== undefined ? { description: params.description } : {}),
         ...(params.timeoutMs !== undefined ? { timeoutMs: params.timeoutMs } : {}),
+        ...(params.systemPrompt !== undefined ? { systemPrompt: params.systemPrompt } : {}),
         // Foreground wait is manager behavior; the model's wait flag stays true.
         onStart: (started) => {
           if (!isActive(started) || !service.observeTranscript) return;
@@ -249,6 +251,10 @@ export function agentTools(getManager: () => ThreadManager, caller: string): Too
           // first message from the params, leaving the caller no prose channel
           // from which the child could inherit claims or stale diffs.
           const task = spec.composeTask?.(params) ?? params.task;
+          // A typed spec may also select a prompt variant per spawn (e.g. the
+          // simplifier's angle); the manager stamps it onto the child's
+          // definition so drivers, fork tails and saved threads all agree.
+          const systemPrompt = spec.composeSystemPrompt?.(params);
           // Detached spawns keep their single-shot result; foreground spawns stream live.
           if (params.wait === false || !onUpdate)
             return result(
@@ -263,13 +269,22 @@ export function agentTools(getManager: () => ThreadManager, caller: string): Too
                       : {}),
                     ...(params.wait !== undefined ? { wait: params.wait } : {}),
                     ...(params.timeoutMs !== undefined ? { timeoutMs: params.timeoutMs } : {}),
+                    ...(systemPrompt !== undefined ? { systemPrompt } : {}),
                   },
                   signal,
                 ),
               ),
             );
           return result(
-            await runForeground(service, { ...params, task }, spec.name, signal, onUpdate),
+            await runForeground(
+              service,
+              // runForeground normalizes an undefined systemPrompt to an
+              // absent key, so the value passes straight through here.
+              { ...params, task, systemPrompt },
+              spec.name,
+              signal,
+              onUpdate,
+            ),
           );
         },
       ),

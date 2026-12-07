@@ -49,6 +49,10 @@ export const SPAWN_BASE_FIELDS = {
     }),
   ),
 };
+/** Typed spawn params as a spec's compose hooks see them: the shared target
+ * pair plus whatever extra fields the spec's `parameters` schema accepts. */
+export type ComposeParams = { target: string; targetRef?: string } & Record<string, unknown>;
+
 /** Model routing role pinned in modes.json: the advisor or the general worker pool. */
 export const AGENT_ROLES = ["oracle", "subagents"] as const;
 export type AgentRole = (typeof AGENT_ROLES)[number];
@@ -91,8 +95,18 @@ export interface AgentSpec {
   /**
    * Renders the child's first task message from typed params (pairs with
    * `parameters`), instead of passing the caller's prose through unchanged.
+   * Params carry the shared target pair plus whatever extra fields the
+   * spec's `parameters` schema accepts.
    */
-  composeTask?: (params: { target: string; targetRef?: string }) => string;
+  composeTask?: (params: ComposeParams) => string;
+  /**
+   * Optional per-spawn system-prompt selection: returns the prompt this child
+   * runs under. Absent = the static `systemPrompt`. Pairs with `parameters`
+   * carrying a selector field (e.g. the simplifier's `angle`); the spawn tool
+   * stamps the result onto the thread's definition, so drivers, fork tails and
+   * saved/restored threads all agree on which prompt the child runs under.
+   */
+  composeSystemPrompt?: (params: ComposeParams) => string;
   /** Pi semantic token for the type pill background and task path foreground. */
   color?: string;
   /** Optional literal Nerd Font glyph; displayed only when the labs setting is enabled. */
@@ -326,6 +340,10 @@ export interface ThreadService {
       description?: string;
       wait?: boolean;
       timeoutMs?: number;
+      /** Per-spawn prompt variant, from a spec's `composeSystemPrompt`; the
+       * manager stamps it onto the thread's definition. Absent = the spec's
+       * static `systemPrompt`. */
+      systemPrompt?: string;
       /** Called synchronously with the canonical view before a blocking wait starts. */
       onStart?: (view: ThreadView) => void;
     },

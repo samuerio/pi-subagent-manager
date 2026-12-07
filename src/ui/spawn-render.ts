@@ -21,7 +21,13 @@ import { sanitizeBlock, sanitizeText, threadMetrics } from "./ui.ts";
  * in orch/tools.ts and is unaffected by these renderers.
  */
 
-type SpawnCallArgs = { path?: unknown; description?: unknown; wait?: unknown; timeoutMs?: unknown };
+type SpawnCallArgs = {
+  path?: unknown;
+  description?: unknown;
+  wait?: unknown;
+  timeoutMs?: unknown;
+  angle?: unknown;
+};
 
 function callDescription(args: unknown): string {
   const description = (args as SpawnCallArgs | undefined)?.description;
@@ -33,17 +39,25 @@ function callPath(args: unknown): string {
   return typeof path === "string" ? path : "";
 }
 
+/** Simplifier angle badge, " [reuse]", riding right after the path handle; "" when absent. */
+function callAnglePart(args: unknown): string {
+  const angle = (args as SpawnCallArgs | undefined)?.angle;
+  return typeof angle === "string" && angle.length > 0 ? ` [${angle}]` : "";
+}
+
 /**
  * One-line call preview: agent name, its path handle (the key agent_wait and the
  * widget/tree use), then the short description. Result renderers stay path-free:
  * by then the description and metrics already identify the line.
  * The call line carries no wait badge; detachedness is announced on the
- * status line, next to the state word it modifies. An explicit timeoutMs, a
- * request argument, rides at the tail of the line (pi's bash-tool style).
+ * status line, next to the state word it modifies. The simplifier's angle,
+ * when the call selects one, badges right after the path handle. An explicit
+ * timeoutMs, a request argument, rides at the tail of the line (pi's
+ * bash-tool style).
  */
 export function spawnCallText(args: SpawnCallArgs, name: string): string {
   const path = callPath(args);
-  return `${name}${path ? ` ${path}` : ""} ${callDescription(args)}${callTimeoutPart(args)}`;
+  return `${name}${path ? ` ${path}` : ""}${callAnglePart(args)} ${callDescription(args)}${callTimeoutPart(args)}`;
 }
 /** True-tail badge (pi's bash-tool style): " (timeout 120s)", "" when absent. */
 function callTimeoutPart(args: unknown): string {
@@ -56,12 +70,13 @@ function callTimeoutPart(args: unknown): string {
 export function renderSpawnCall(args: unknown, theme: Theme, name: string): Text {
   const path = callPath(args);
   const pathPart = path ? ` ${path}` : "";
+  const angleText = callAnglePart(args);
   const description = callDescription(args);
   // Guarded fg: an empty span would paste an empty ANSI run onto every line.
   const timeoutText = callTimeoutPart(args);
   return new Text(
-    // Volatile template is fine: all three parts are non-empty or omitted.
-    `${theme.fg("toolTitle", theme.bold(name))}${pathPart} ${theme.fg("muted", description)}${timeoutText ? theme.fg("muted", timeoutText) : ""}`,
+    // Volatile template is fine: every part is non-empty or omitted.
+    `${theme.fg("toolTitle", theme.bold(name))}${pathPart}${angleText ? theme.fg("muted", angleText) : ""} ${theme.fg("muted", description)}${timeoutText ? theme.fg("muted", timeoutText) : ""}`,
     0,
     0,
   );

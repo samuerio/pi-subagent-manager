@@ -107,8 +107,19 @@ test("each agent registers one spawn tool with no type parameter", () => {
   );
   for (const tool of spawnTools) {
     const properties = (tool.parameters as any).properties;
-    if (tool.name === "reviewer_spawn" || tool.name === "simplifier_spawn")
+    if (tool.name === "reviewer_spawn")
       assert.deepEqual(Object.keys(properties).sort(), [
+        "description",
+        "path",
+        "target",
+        "targetRef",
+        "timeoutMs",
+        "wait",
+      ]);
+    else if (tool.name === "simplifier_spawn")
+      // Only the simplifier carries the angle selector.
+      assert.deepEqual(Object.keys(properties).sort(), [
+        "angle",
         "description",
         "path",
         "target",

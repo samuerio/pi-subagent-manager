@@ -4,6 +4,7 @@ import {
   composeSimplifierTask,
   SIMPLIFIER_FOCUS,
   SIMPLIFIER_TARGETS,
+  simplifierFocus,
   simplifierSpawnParameters,
   targetRefError,
 } from "../src/agents/simplifier/target.ts";
@@ -97,4 +98,107 @@ test("the simplifier focus sentences carry scope only, no mechanism", () => {
     assert.doesNotMatch(sentence, /git |rev-parse|merge-base|status --porcelain/);
     assert.doesNotMatch(sentence, /\{[a-z]+\}/);
   }
+});
+
+test("parameters carry the optional angle selector", () => {
+  const properties = (simplifierSpawnParameters as any).properties;
+  for (const angle of ["reuse", "simplification", "efficiency", "altitude"])
+    assert.match(JSON.stringify(properties.angle), new RegExp(`"${angle}"`), angle);
+  // Out-of-vocabulary values never reach compose: the schema is the first gate.
+  assert.doesNotMatch(JSON.stringify(properties.angle), /style/);
+});
+
+test("compose narrows the focus sentence to the selected angle", () => {
+  for (const [angle, tag] of [
+    ["reuse", "Reuse"],
+    ["simplification", "Simplification"],
+    ["efficiency", "Efficiency"],
+    ["altitude", "Altitude"],
+  ] as const) {
+    const workingTree = composeSimplifierTask({ target: "working-tree", angle });
+    assert.match(
+      workingTree,
+      new RegExp(`Report ${tag} findings for the current code changes \\(staged`),
+    );
+    const branch = composeSimplifierTask({ target: "branch", targetRef: "main", angle });
+    assert.match(branch, new RegExp(`Report ${tag} findings for the files this branch touched`));
+  }
+  // No angle keeps the shipped taste focus, byte-identical.
+  const combined = composeSimplifierTask({ target: "working-tree" });
+  assert.match(combined, /Report simplification findings for the current code changes/);
+  assert.doesNotMatch(combined, /Reuse findings|Efficiency findings|Altitude findings/);
+});
+
+test("compose rejects an unknown angle in the tool's voice", () => {
+  assert.throws(
+    () => composeSimplifierTask({ target: "working-tree", angle: "style" }),
+    /angle must be one of reuse, simplification, efficiency, altitude/,
+  );
+  // The vocabulary is lowercase; the title-case tag is a rendering concern.
+  assert.throws(
+    () => composeSimplifierTask({ target: "working-tree", angle: "Reuse" }),
+    /angle must be one of/,
+  );
+});
+
+test("compose without angle renders the shipped combined focus record", () => {
+  // The old angle ternary collapsed: the no-angle compose must render exactly
+  // SIMPLIFIER_FOCUS (itself simplifierFocus("simplification findings")).
+  const cases = [
+    { target: "working-tree", ref: undefined },
+    { target: "working-tree", ref: "/tmp/wt" },
+    { target: "branch", ref: "main" },
+    { target: "commit", ref: "abc1234" },
+    { target: "paths", ref: "src/orch" },
+  ] as const;
+  for (const { target, ref } of cases) {
+    const params = ref === undefined ? { target } : { target, targetRef: ref };
+    const message = composeSimplifierTask(params);
+    assert.ok(message.includes(SIMPLIFIER_FOCUS[target](ref)), target);
+    assert.ok(message.includes(simplifierFocus("simplification findings")[target](ref)), target);
+  }
+});
+
+test("compose rejects unknown parameter keys, accepts the spawn base fields", () => {
+  // A typo'd selector key would otherwise silently drop the angle and run the
+  // combined pass; the compose gate fails fast in the tool's voice.
+  assert.throws(
+    () => composeSimplifierTask({ target: "working-tree", angl: "reuse" }),
+    /unknown parameter "angl"/,
+  );
+  assert.throws(
+    () => composeSimplifierTask({ target: "working-tree", task: "prose" }),
+    /unknown parameter "task"/,
+  );
+  // The base spawn fields are legitimate compose input; nothing throws.
+  composeSimplifierTask({
+    path: "/review-cleanup",
+    description: "Cleanup pass",
+    wait: false,
+    timeoutMs: 30000,
+    target: "working-tree",
+  });
+});
+
+test("the compose gate's accepted keys derive from the schema, in schema order", () => {
+  // The gate derives from simplifierSpawnParameters itself, so a schema field
+  // added later can never make every spawn throw; the exact error message
+  // pins both the key set and its order.
+  assert.throws(
+    () => composeSimplifierTask({ target: "working-tree", angl: "reuse" }),
+    (error: unknown) => {
+      assert.ok(error instanceof Error);
+      assert.equal(
+        error.message,
+        'unknown parameter "angl"; simplifier_spawn accepts path, description, wait, timeoutMs, target, targetRef, angle',
+      );
+      return true;
+    },
+  );
+  assert.equal(
+    Object.keys(
+      (simplifierSpawnParameters as { properties: Record<string, unknown> }).properties,
+    ).join(", "),
+    "path, description, wait, timeoutMs, target, targetRef, angle",
+  );
 });

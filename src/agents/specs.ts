@@ -2,8 +2,13 @@ import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { REVIEW_RUBRIC } from "./reviewer/rubric.ts";
 import { composeReviewerTask, reviewerSpawnParameters } from "./reviewer/target.ts";
-import { composeSimplifierTask, simplifierSpawnParameters } from "./simplifier/target.ts";
+import {
+  composeSimplifierTask,
+  simplifierSpawnParameters,
+  simplifierSystemPrompt,
+} from "./simplifier/target.ts";
 import { SIMPLIFIER_SYSTEM_PROMPT } from "./simplifier/rubric.ts";
+import { BRANCH_RESOLVE_RECIPE } from "./targets.ts";
 import { type AgentSpec, type AgentSpecName } from "../types.ts";
 
 /**
@@ -293,7 +298,7 @@ Your first message is composed by the spawn tool; its first line is always a \`T
 Run git with \`bash\`. The caller has not gathered the diff, and relative paths resolve against your own working directory, not the caller's. When the target names a worktree ref, prefix every command with \`git -C <worktree>\`. State the exact commands whose output you reviewed.
 
 - working-tree: \`git diff HEAD\` covers staged and unstaged edits; \`git ls-files --others --exclude-standard\` lists untracked files, which no diff shows; \`git status --porcelain\` confirms the set. A path listing is not a review: read each untracked file with the read tool, or diff it with \`git diff --no-index /dev/null <file>\`. Do not run \`git add -N\`; it mutates the index.
-- branch:<base>: never use \`git diff <base>\`: it includes commits the base added and you never had. Resolve the merge base the way the spawn message prescribes: \`git rev-parse --abbrev-ref '<base>@{upstream}'\`, then \`git merge-base HEAD <upstream>\` (with \`git merge-base HEAD '<base>'\` when the upstream lookup fails), then \`git diff <mergeBase>\`. The fallback runs against the local \`<base>\`, which can be stale; if it has no upstream and may be stale, say so in the report. If both merge-base attempts fail, call \`agent_pause\` and ask for the correct base instead of reviewing a wrong diff.
+- branch:<base>: ${BRANCH_RESOLVE_RECIPE}
 - commit:<sha>: \`git show --stat <sha>\` to locate the change, then \`git show <sha>\`.
 - paths:<a,b>: read the files directly. This is a snapshot review, so there is no diff: judge the code as it stands.
 
@@ -346,6 +351,8 @@ Spawns a read-only reviewer that reports findings instead of editing, so it can 
 - \`target: branch\` + \`targetRef: main\` for what this branch touched against a base
 - \`target: commit\` + \`targetRef: abc1234\` for one commit
 - \`target: paths\` + \`targetRef: src/orch,docs/\` for these files or directories as they stand
+
+Optional \`angle\` narrows one child to one lens: \`reuse\`, \`simplification\`, \`efficiency\` or \`altitude\`; omit for the combined pass. For full coverage spawn four children, one per angle: the combined pass under-sweeps the reuse lens.
 
 The simplifier reads the repo itself: there is no prose channel beyond naming the scope. Each finding carries its location, a summary, evidence, concrete cost, a recommended fix, and the behavior the fix must preserve; you or a task child apply them and run the tests. Behavior-changing work is not for it; bugs belong to reviewer_spawn.`;
 
@@ -403,6 +410,7 @@ export const AGENT_SPECS: readonly AgentSpec[] = [
     // never reach a read-only reviewer whose findings must stand alone.
     parameters: simplifierSpawnParameters,
     composeTask: composeSimplifierTask,
+    composeSystemPrompt: simplifierSystemPrompt,
     role: "subagents",
     color: "syntaxKeyword",
     icon: "\u{f0d0}",

@@ -16,6 +16,15 @@ export const TARGET_KINDS = ["working-tree", "branch", "commit", "paths"] as con
 export const TARGET_KIND_HINTS =
   "working-tree: omit targetRef for the current checkout or pass an absolute worktree path; branch: base branch name; commit: SHA; paths: comma-separated paths.";
 
+/**
+ * The shared branch recipe, interpolated by both resolvers' procedures so one
+ * `branch:<base>` call cannot resolve to two different scopes: upstream-first
+ * merge-base resolution, range diff only, no working-tree layering. A caller
+ * wanting uncommitted changes uses the working-tree target instead.
+ */
+export const BRANCH_RESOLVE_RECIPE =
+  "never use `git diff <base>`: it includes commits the base added and you never had. Resolve the merge base: `git rev-parse --abbrev-ref '<base>@{upstream}'`, then `git merge-base HEAD <upstream>` (with `git merge-base HEAD '<base>'` when the upstream lookup fails), then `git diff <mergeBase>`. The fallback runs against the local `<base>`, which can be stale; if it has no upstream and may be stale, say so in the report. If both merge-base attempts fail, call `agent_pause` and ask for the correct base instead of reviewing a wrong diff.";
+
 /** The shared targetRef hint, shown verbatim in every resolver's tool schema. */
 export const TARGET_REF_DESCRIPTION =
   "Value for the target: 'main' for branch, 'abc1234' for commit, 'src/orch,docs/' for paths, '/path/to/worktree' for working-tree (a worktree of the current repository). Omit for the current checkout's working tree.";
@@ -32,6 +41,9 @@ export function targetParameters(
   targets: readonly string[],
   targetDescription: string,
   refDescription: string = TARGET_REF_DESCRIPTION,
+  /** Extra typed fields this resolver's spawn verb accepts beyond the shared
+   * target pair (e.g. the simplifier's `angle`), spread after targetRef. */
+  extraProperties?: Record<string, TSchema>,
 ): TSchema {
   return Type.Object({
     ...SPAWN_BASE_FIELDS,
@@ -40,6 +52,7 @@ export function targetParameters(
       { description: targetDescription },
     ),
     targetRef: Type.Optional(Type.String({ description: refDescription })),
+    ...(extraProperties ?? {}),
   });
 }
 

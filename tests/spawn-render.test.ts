@@ -742,9 +742,52 @@ test("renderSpawnCall's fg never receives an empty span", () => {
     spy,
     "task_spawn",
   );
+  renderSpawnCall(
+    { path: "/root/task", description: "Reuse pass", angle: "reuse" },
+    spy,
+    "simplifier_spawn",
+  );
   assert.equal(calls.length > 0, true);
   assert.equal(
     calls.every(([, text]) => text.length > 0),
     true,
   );
+});
+
+test("the simplifier's angle badge rides right after the path handle", () => {
+  assert.equal(
+    spawnCallText(
+      { path: "/root/reuse", description: "Reuse pass", angle: "reuse" },
+      "simplifier_spawn",
+    ),
+    "simplifier_spawn /root/reuse [reuse] Reuse pass",
+  );
+  const call = stripTerminalSequences(
+    rendered(
+      renderSpawnCall(
+        { path: "/root/reuse", description: "Reuse pass", angle: "reuse" },
+        theme,
+        "simplifier_spawn",
+      ),
+    ),
+  );
+  assert.match(call, /\[reuse\]/);
+  // Badge order: after the path handle, before the description.
+  assert.ok(call.indexOf("[reuse]") > call.indexOf("/root/reuse"));
+  assert.ok(call.indexOf("[reuse]") < call.indexOf("Reuse pass"));
+  // A non-string angle never badges; the renderer must not crash on it.
+  for (const bad of [42, null, "", undefined]) {
+    assert.doesNotMatch(
+      stripTerminalSequences(
+        rendered(
+          renderSpawnCall(
+            { path: "/root/task", description: "Probe auth headers", angle: bad },
+            theme,
+            "simplifier_spawn",
+          ),
+        ),
+      ),
+      /\[/,
+    );
+  }
 });

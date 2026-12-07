@@ -392,6 +392,9 @@ export class ThreadManager {
       description?: string;
       wait?: boolean;
       timeoutMs?: number;
+      /** Per-spawn prompt variant, from a spec's `composeSystemPrompt`;
+       * stamped onto the thread's definition. Absent = the static prompt. */
+      systemPrompt?: string;
       /** Called synchronously with the canonical view before a blocking wait starts. */
       onStart?: (view: ThreadView) => void;
     },
@@ -428,11 +431,17 @@ export class ThreadManager {
     if (this.records.size >= (this.options.maxThreads ?? DEFAULT_MANAGER_SETTINGS.maxThreads))
       throw new Error("Total thread limit reached");
     this.assertCapacity();
-    // Spawn-tool-only metadata (`parameters`, `composeTask`) cannot cross a
-    // structuredClone, and tools.ts already ran `composeTask`, so detach the
-    // type record without them.
-    const { parameters, composeTask, ...spawnable } = this.options.getType(args.type);
+    // Spawn-tool-only hooks (`parameters`, `composeTask`,
+    // `composeSystemPrompt`) cannot cross a structuredClone, and tools.ts
+    // already ran both compose hooks, so detach the type record without them.
+    const { parameters, composeTask, composeSystemPrompt, ...spawnable } = this.options.getType(
+      args.type,
+    );
     const type = structuredClone(spawnable);
+    // A typed spec may select a prompt variant at spawn time. Stamped onto the
+    // definition so the driver, the fork tail and saved/restored threads all
+    // agree on which prompt this child runs under.
+    if (args.systemPrompt !== undefined) type.systemPrompt = args.systemPrompt;
     const parentRecord = parent && parent !== "/root" ? this.record(parent) : undefined;
     this.assertStartableAncestors(path);
     // Every relative-path spawn is a true fork of its lexical parent. An

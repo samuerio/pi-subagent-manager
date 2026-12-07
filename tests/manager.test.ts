@@ -1227,3 +1227,26 @@ test("non-root callers may spawn only their immediate children", async () => {
   await tick();
   await manager.shutdown();
 });
+
+test("spawn stamps a per-spec prompt variant onto the child's definition", async () => {
+  const { manager, drivers } = fixture();
+  await manager.spawn("/root", {
+    path: "/angle",
+    type: "worker",
+    task: "single-angle pass",
+    wait: false,
+    systemPrompt: "ANGLE PROMPT",
+  });
+  await tick();
+  assert.equal(drivers.get("/angle")!.options.type.systemPrompt, "ANGLE PROMPT");
+  // Without an override the child keeps the spec's static prompt, and the
+  // stamped variant never leaks into the next child of the same spec.
+  await manager.spawn("/root", {
+    path: "/combined",
+    type: "worker",
+    task: "combined pass",
+    wait: false,
+  });
+  await tick();
+  assert.equal(drivers.get("/combined")!.options.type.systemPrompt, workerType.systemPrompt);
+});

@@ -95,8 +95,14 @@ No `pr` target exists: an unusable descriptor makes the simplifier pause and ask
 fall back to the default. It runs one read-only pass, never mutates git state, and reports each
 finding with its location, a summary, evidence, concrete cost, a recommended fix, and the behavior
 the fix must preserve; zero findings is a valid outcome, stated as the exact line
-`No actionable simplification findings.` Because it is read-only like the reviewer, the two can
-run in parallel on the same target; whoever applies the findings runs the project's tests.
+`No actionable simplification findings.` on the combined pass and `No actionable findings.` on
+a single-angle pass. Because it is read-only like the reviewer, and both resolve `branch:<base>`
+through the same shared recipe, the two can run in parallel on the same target; whoever applies
+the findings runs the project's tests.
+
+Optional `angle` narrows one child to a single lens: `reuse`, `simplification`, `efficiency` or
+`altitude`. Omit it for the combined pass; for full coverage spawn four children, one per
+angle, in one message, because the combined pass is known to under-sweep the reuse lens.
 See [built-in agents](default-agents.md#the-six-agents) for the rubric behind it.
 
 The reviewer stays read-only by instruction (the allowlist still carries bash, so read-only is

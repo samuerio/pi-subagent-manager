@@ -49,6 +49,7 @@ test("simplifier_spawn swaps task for typed target params", () => {
   const tool = spawnTools.find((candidate) => candidate.name === "simplifier_spawn");
   assert.ok(tool);
   assert.deepEqual(Object.keys((tool.parameters as any).properties).sort(), [
+    "angle",
     "description",
     "path",
     "target",
@@ -69,8 +70,13 @@ test("simplifier_spawn swaps task for typed target params", () => {
   assert.doesNotMatch(tool.description, /Extra lines after the descriptor/);
   assert.doesNotMatch(tool.description, /pr:/i);
   assert.doesNotMatch(tool.description, /Simplifier Procedure/);
-  // 2100 leaves room for the generated tool-surface line.
-  assert.ok(tool.description.length < 2100, String(tool.description.length));
+  // The angle selector is advertised, with the per-angle coverage nudge.
+  assert.match(tool.description, /angle/);
+  assert.match(tool.description, /reuse/);
+  assert.match(tool.description, /one per angle/);
+  // 2400 leaves room for the generated tool-surface line plus the angle
+  // selector's documentation (the reviewer's tighter 2100 bound has no angle).
+  assert.ok(tool.description.length < 2400, String(tool.description.length));
 });
 
 test("the simplifier prompt drops the unreachable descriptor-repair branch", () => {
@@ -106,10 +112,15 @@ test("guardrails and reply contract match how the manager runs a child", () => {
   for (const fragment of [
     "git status --porcelain",
     "git diff HEAD",
-    "git rev-parse --verify",
-    "git merge-base --all",
+    // The branch recipe is the reviewer's, interpolated from the shared
+    // BRANCH_RESOLVE_RECIPE: upstream-first merge-base, no porcelain layering.
+    "git rev-parse --abbrev-ref",
+    "git merge-base HEAD",
+    "never use `git diff <base>`",
+    "agent_pause` and ask for the correct base",
     "git show --stat <sha>",
     "AGENTS.md",
+    "REVIEW_GUIDELINES.md",
     "agent_pause",
     "Read-only",
     "Behavior stays exact",
@@ -144,4 +155,44 @@ test("the rubric keeps the authored taste sections near-verbatim", () => {
     "Do not modify code. Report findings only.",
   ])
     assert.ok(prompt.includes(fragment), fragment);
+});
+
+test("the simplifier selects its system prompt by angle", () => {
+  assert.ok(simplifier.composeSystemPrompt);
+  const select = simplifier.composeSystemPrompt!;
+  // No angle: the combined taste prompt, byte-identical, so existing callers
+  // are unaffected.
+  assert.equal(select({ target: "working-tree" }), simplifier.systemPrompt);
+  assert.equal(select({ target: "branch", targetRef: "main" }), simplifier.systemPrompt);
+  // A distinct marker per angle definition, so each angle prompt carries its
+  // own lens and never the other three. Tags stay title-case so [Reuse]
+  // findings are comparable across callers.
+  const markers = {
+    reuse: "name the existing helper to call instead",
+    simplification: "Name the simpler form that does the same job",
+    efficiency: "Name the cheaper alternative",
+    altitude: "Name the deeper, more general change",
+  } as const;
+  const tags = {
+    reuse: "Reuse",
+    simplification: "Simplification",
+    efficiency: "Efficiency",
+    altitude: "Altitude",
+  } as const;
+  for (const angle of ["reuse", "simplification", "efficiency", "altitude"] as const) {
+    const prompt = select({ target: "working-tree", angle });
+    assert.match(prompt, /^# Simplifier Procedure\n/);
+    assert.match(prompt, /# Cleanup Guidelines \(single angle\)/);
+    assert.match(prompt, new RegExp(`> ANGLE:.*${markers[angle]}`));
+    // The angle reply contract, not the taste one.
+    assert.match(prompt, new RegExp(`### \\[${tags[angle]}\\] Concise actionable title`));
+    assert.match(prompt, /No actionable findings\./);
+    assert.doesNotMatch(prompt, /No actionable simplification findings\./);
+    assert.doesNotMatch(prompt, /# Simplification Guidelines/);
+    assert.ok(prompt.length < 11500, `${angle}: ${prompt.length}`);
+    for (const [other, marker] of Object.entries(markers))
+      assert.equal(prompt.includes(marker), other === angle, `${other} in ${angle}`);
+  }
+  // Garbage fails in the tool's voice before any child starts.
+  assert.throws(() => select({ target: "working-tree", angle: "style" }), /angle must be one of/);
 });
