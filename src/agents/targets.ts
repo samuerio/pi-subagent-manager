@@ -4,13 +4,17 @@ import { SPAWN_BASE_FIELDS } from "../types.ts";
 /**
  * The shared grammar of the target-resolver agents (reviewer, simplifier):
  * typed target params instead of a free-form `task`, a code-composed first
- * message. TARGET_KINDS and TARGET_REF_DESCRIPTION are the vocabulary every
- * resolver shares; each agent's `<agent>/target.ts` keeps only its own
- * descriptions and focus sentences.
+ * message. TARGET_KINDS, TARGET_REF_DESCRIPTION and TARGET_KIND_HINTS are the
+ * vocabulary every resolver shares; each agent's `<agent>/target.ts` keeps
+ * only its own descriptions and focus sentences.
  */
 
 /** The four TARGET kinds every resolver accepts; REF_GRAMMAR pins each ref's shape. */
 export const TARGET_KINDS = ["working-tree", "branch", "commit", "paths"] as const;
+
+/** The shared per-kind enumeration hint inside every resolver's target description. */
+export const TARGET_KIND_HINTS =
+  "working-tree: omit targetRef for the current checkout or pass an absolute worktree path; branch: base branch name; commit: SHA; paths: comma-separated paths.";
 
 /** The shared targetRef hint, shown verbatim in every resolver's tool schema. */
 export const TARGET_REF_DESCRIPTION =

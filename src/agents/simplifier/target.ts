@@ -2,13 +2,14 @@ import {
   composeTargetTask,
   type TargetFocus,
   TARGET_KINDS,
+  TARGET_KIND_HINTS,
   targetParameters,
   targetRefError as sharedTargetRefError,
 } from "../targets.ts";
 
 /**
- * The reviewer's dispatch vocabulary, shared through `TARGET_KINDS` in
- * src/agents/targets.ts; descriptors must stay in step with the child's
+ * Matches the reviewer's dispatch vocabulary, shared through `TARGET_KINDS`
+ * in src/agents/targets.ts; descriptors must stay in step with the child's
  * "Parse the target" section.
  */
 export const SIMPLIFIER_TARGETS = TARGET_KINDS;
@@ -36,7 +37,7 @@ export const SIMPLIFIER_FOCUS: Record<(typeof SIMPLIFIER_TARGETS)[number], Targe
  */
 export const simplifierSpawnParameters = targetParameters(
   SIMPLIFIER_TARGETS,
-  "What to review for simplification findings, mapped to the child's TARGET descriptor. working-tree: omit targetRef for the current checkout or pass an absolute worktree path; branch: base branch name; commit: git SHA; paths: comma-separated paths.",
+  `What to review for simplification findings, mapped to the child's TARGET descriptor. ${TARGET_KIND_HINTS}`,
 );
 
 /** Ref grammar bound to the simplifier's vocabulary; same voice as the tool's errors. */

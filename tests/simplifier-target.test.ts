@@ -8,7 +8,7 @@ import {
   targetRefError,
 } from "../src/agents/simplifier/target.ts";
 
-test("the simplifier vocabulary matches the reviewer's minus pr", () => {
+test("the simplifier vocabulary matches the reviewer's", () => {
   assert.deepEqual(SIMPLIFIER_TARGETS, ["working-tree", "branch", "commit", "paths"]);
 });
 

@@ -2,6 +2,7 @@ import {
   composeTargetTask,
   type TargetFocus,
   TARGET_KINDS,
+  TARGET_KIND_HINTS,
   targetParameters,
   targetRefError as sharedTargetRefError,
 } from "../targets.ts";
@@ -48,7 +49,7 @@ export const REVIEWER_FOCUS: Record<(typeof REVIEWER_TARGETS)[number], TargetFoc
  */
 export const reviewerSpawnParameters = targetParameters(
   REVIEWER_TARGETS,
-  "What to review, mapped to the child's TARGET descriptor. working-tree: omit targetRef for the current checkout or pass an absolute worktree path; branch: base branch name; commit: SHA; paths: comma-separated paths.",
+  `What to review, mapped to the child's TARGET descriptor. ${TARGET_KIND_HINTS}`,
 );
 
 /** Ref grammar bound to the reviewer's vocabulary; same voice as the tool's errors. */
