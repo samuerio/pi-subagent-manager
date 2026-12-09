@@ -85,6 +85,17 @@ export interface AgentSpec {
   tools: string[];
   /** Absolute skill directory allowlist for the child process. */
   skills: string[];
+  /**
+   * Load the project's context files (AGENTS.md and friends) into this child's
+   * system prompt. Off by default: a spec that needs the rules reads them
+   * itself, at the point where it acts on them, which beats a snapshot taken
+   * when the parent started.
+   *
+   * Applies to fresh-root children only. A fork child replays the parent's
+   * captured system bytes verbatim for the provider's prompt-cache prefix, so
+   * it carries whatever the parent was given and this flag cannot narrow it.
+   */
+  inheritContextFiles?: boolean;
   role: AgentRole;
   /**
    * Per-spec spawn parameter schema; when present it replaces the shared

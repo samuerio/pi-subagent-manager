@@ -287,6 +287,32 @@ test("isolated real SDK driver without credentials", async (t) => {
       return driver;
     };
 
+    await t.test("context files load only for a spec that opts in", async () => {
+      // Default: the child's prompt is its own, so the workspace AGENTS.md the
+      // harness wrote must not reach the wire.
+      const isolated = await create(options({ path: "/root/ctx-default" }));
+      await isolated.prompt("verify isolation");
+      assert.doesNotMatch(requests.at(-1)!.system, /PARENT CONTEXT MUST NOT LOAD/);
+      await isolated.dispose();
+
+      // Opted in: the same file arrives through the loader's project context.
+      const inheriting = await create(
+        options({
+          path: "/root/ctx-opted-in",
+          type: testSpec("worker", {
+            systemPrompt: "ONLY CHILD PROMPT",
+            tools: [],
+            inheritContextFiles: true,
+          }),
+        }),
+      );
+      await inheriting.prompt("verify inheritance");
+      assert.match(requests.at(-1)!.system, /PARENT CONTEXT MUST NOT LOAD/);
+      // The spec prompt still leads; context files are appended after it.
+      assert.match(requests.at(-1)!.system, /ONLY CHILD PROMPT/);
+      await inheriting.dispose();
+    });
+
     await t.test(
       "configured hooks are opt-in, child-local, filtered and cleaned up on resume",
       async () => {

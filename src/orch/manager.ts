@@ -85,6 +85,9 @@ function normalizeSavedSpec(
     role: stored?.role ?? live?.role ?? "subagents",
     ...((stored?.color ?? live?.color) ? { color: stored?.color ?? live?.color } : {}),
     ...((stored?.icon ?? live?.icon) ? { icon: stored?.icon ?? live?.icon } : {}),
+    ...((stored?.inheritContextFiles ?? live?.inheritContextFiles)
+      ? { inheritContextFiles: true }
+      : {}),
   };
 }
 

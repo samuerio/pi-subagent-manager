@@ -102,7 +102,7 @@ test("the simplifier focus sentences carry scope only, no mechanism", () => {
 
 test("parameters carry the optional angle selector", () => {
   const properties = (simplifierSpawnParameters as any).properties;
-  for (const angle of ["reuse", "simplification", "efficiency", "altitude"])
+  for (const angle of ["reuse", "simplification", "efficiency", "altitude", "conventions"])
     assert.match(JSON.stringify(properties.angle), new RegExp(`"${angle}"`), angle);
   // Out-of-vocabulary values never reach compose: the schema is the first gate.
   assert.doesNotMatch(JSON.stringify(properties.angle), /style/);
@@ -114,6 +114,7 @@ test("compose narrows the focus sentence to the selected angle", () => {
     ["simplification", "Simplification"],
     ["efficiency", "Efficiency"],
     ["altitude", "Altitude"],
+    ["conventions", "Conventions"],
   ] as const) {
     const workingTree = composeSimplifierTask({ target: "working-tree", angle });
     assert.match(
@@ -126,13 +127,16 @@ test("compose narrows the focus sentence to the selected angle", () => {
   // No angle keeps the shipped taste focus, byte-identical.
   const combined = composeSimplifierTask({ target: "working-tree" });
   assert.match(combined, /Report simplification findings for the current code changes/);
-  assert.doesNotMatch(combined, /Reuse findings|Efficiency findings|Altitude findings/);
+  assert.doesNotMatch(
+    combined,
+    /Reuse findings|Efficiency findings|Altitude findings|Conventions findings/,
+  );
 });
 
 test("compose rejects an unknown angle in the tool's voice", () => {
   assert.throws(
     () => composeSimplifierTask({ target: "working-tree", angle: "style" }),
-    /angle must be one of reuse, simplification, efficiency, altitude/,
+    /angle must be one of reuse, simplification, efficiency, altitude, conventions/,
   );
   // The vocabulary is lowercase; the title-case tag is a rendering concern.
   assert.throws(

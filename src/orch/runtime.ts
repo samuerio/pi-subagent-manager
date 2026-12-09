@@ -592,7 +592,8 @@ export function createDriverFactory(
       noSkills: true,
       additionalSkillPaths: [...(options.type.skills ?? [])],
       noPromptTemplates: true,
-      noContextFiles: true,
+      // Opt-in per spec; see AgentSpec.inheritContextFiles for the default and the fork caveat.
+      noContextFiles: !(options.type.inheritContextFiles ?? false),
       noThemes: true,
       systemPrompt: [
         options.type.systemPrompt,

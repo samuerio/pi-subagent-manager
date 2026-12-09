@@ -7,6 +7,7 @@ import {
   spawnToolName,
   spawnToolNames,
 } from "../src/agents/specs.ts";
+import { SIMPLIFIER_ANGLES, type SimplifierAngle } from "../src/agents/simplifier/rubric.ts";
 import { AGENT_COLORS } from "../src/prefs/colors.ts";
 import { agentTools } from "../src/orch/tools.ts";
 
@@ -61,7 +62,7 @@ test("simplifier_spawn swaps task for typed target params", () => {
   assert.ok(simplifier.parameters);
   assert.ok(simplifier.composeTask);
   assert.equal("task" in (tool.parameters as any).properties, false);
-  assert.match(tool.description, /Identifies and reports simplification opportunities/);
+  assert.match(tool.description, /Identifies and reports review findings/);
   assert.match(tool.description, /target: working-tree/);
   assert.match(tool.description, /targetRef: main/);
   assert.match(tool.description, /targetRef: abc1234/);
@@ -104,7 +105,10 @@ test("the simplifier prompt carries the procedure before the rubric", () => {
     "## 5. Focus Scope",
   ])
     assert.ok(prompt.includes(heading), heading);
-  assert.ok(prompt.length < 11500, String(prompt.length));
+  // Upper bound on the text this package composes. The platform adds the
+  // project's context files to the system prompt separately when a spec opts
+  // in, so that injection is not counted here.
+  assert.ok(prompt.length < 12000, String(prompt.length));
 });
 
 test("guardrails and reply contract match how the manager runs a child", () => {
@@ -164,35 +168,97 @@ test("the simplifier selects its system prompt by angle", () => {
   // are unaffected.
   assert.equal(select({ target: "working-tree" }), simplifier.systemPrompt);
   assert.equal(select({ target: "branch", targetRef: "main" }), simplifier.systemPrompt);
-  // A distinct marker per angle definition, so each angle prompt carries its
-  // own lens and never the other three. Tags stay title-case so [Reuse]
-  // findings are comparable across callers.
-  const markers = {
-    reuse: "name the existing helper to call instead",
-    simplification: "Name the simpler form that does the same job",
-    efficiency: "Name the cheaper alternative",
-    altitude: "Name the deeper, more general change",
-  } as const;
+  // Every fragment that belongs to exactly one lens, so each angle prompt
+  // carries its own lens and never the other angles. Tags stay title-case so
+  // [Reuse] findings are comparable across callers.
+  const markers: Record<SimplifierAngle, readonly string[]> = {
+    reuse: [
+      "name the existing helper to call instead",
+      "report it only when that helper's semantics match",
+    ],
+    simplification: ["Name the simpler form that does the same job"],
+    efficiency: [
+      "Name the cheaper alternative",
+      "(a memory leak when the captured scope holds large values)",
+      "prefer an object that captures only the fields it needs",
+    ],
+    altitude: [
+      "Prefer the simpler, more general change",
+      "over adding special cases",
+      "unsolicited architecture review is out of scope",
+    ],
+    conventions: ["spirit of the doc"],
+  };
   const tags = {
     reuse: "Reuse",
     simplification: "Simplification",
     efficiency: "Efficiency",
     altitude: "Altitude",
+    conventions: "Conventions",
   } as const;
-  for (const angle of ["reuse", "simplification", "efficiency", "altitude"] as const) {
+  for (const angle of SIMPLIFIER_ANGLES) {
     const prompt = select({ target: "working-tree", angle });
     assert.match(prompt, /^# Simplifier Procedure\n/);
-    assert.match(prompt, /# Cleanup Guidelines \(single angle\)/);
-    assert.match(prompt, new RegExp(`> ANGLE:.*${markers[angle]}`));
+    assert.match(prompt, /# Review Guidelines \(single angle\)/);
+    const angleLine = prompt.split("\n").find((line) => line.startsWith("> ANGLE: ")) ?? "";
+    // The cleanup lenses read the rule files to vet their recommended fixes and
+    // must not re-report rule violations; the conventions lens is the one that
+    // owns violations, so the fence would be false there.
+    assert.equal(
+      prompt.includes("a rule forbidding something is not by itself a finding"),
+      angle !== "conventions",
+      `${angle}: rule fence`,
+    );
     // The angle reply contract, not the taste one.
     assert.match(prompt, new RegExp(`### \\[${tags[angle]}\\] Concise actionable title`));
     assert.match(prompt, /No actionable findings\./);
     assert.doesNotMatch(prompt, /No actionable simplification findings\./);
     assert.doesNotMatch(prompt, /# Simplification Guidelines/);
-    assert.ok(prompt.length < 11500, `${angle}: ${prompt.length}`);
-    for (const [other, marker] of Object.entries(markers))
-      assert.equal(prompt.includes(marker), other === angle, `${other} in ${angle}`);
+    assert.ok(prompt.length < 12000, `${angle}: ${prompt.length}`);
+    for (const other of SIMPLIFIER_ANGLES)
+      for (const fragment of markers[other]) {
+        // Owned fragments sit on the angle line, and no angle prompt may carry
+        // another angle's text anywhere.
+        assert.equal(angleLine.includes(fragment), other === angle, `${other} in ${angle}`);
+        assert.equal(prompt.includes(fragment), other === angle, `${other} leaked into ${angle}`);
+      }
   }
   // Garbage fails in the tool's voice before any child starts.
   assert.throws(() => select({ target: "working-tree", angle: "style" }), /angle must be one of/);
+});
+
+test("the angle definitions keep the fragments the port restored", () => {
+  const select = simplifier.composeSystemPrompt!;
+  // The restored fragments were missing from an earlier port of Claude Code's
+  // /simplify angle blocks; the markers map in the selection test owns and
+  // leak-checks them. The negatives below guard against a specific wrong
+  // restoration: the upstream class/struct spelling, and a second copy of the
+  // anchor clause the "Stay inside the target" guardrail already covers.
+  const efficiency = select({ target: "working-tree", angle: "efficiency" });
+  assert.ok(!efficiency.includes("class/struct"));
+  const altitude = select({ target: "working-tree", angle: "altitude" });
+  assert.ok(!altitude.includes("anchored to code the diff touched"));
+});
+
+test("the conventions angle reads this package's rule files, never CLAUDE.md", () => {
+  const prompt = simplifier.composeSystemPrompt!({ target: "working-tree", angle: "conventions" });
+  // The lens contract: a rule the reviewed code breaks or makes untrue.
+  assert.match(prompt, /> ANGLE: the reviewed code breaks a rule stated in AGENTS\.md/);
+  // The staleness half: a diff can make a rule false rather than break it.
+  assert.match(prompt, /or makes a line in one of them out of date/);
+  // The evidence grammar and the silence rule, which are what keep this angle
+  // from becoming a taste pass.
+  assert.match(prompt, /Quote the exact rule and the exact line that breaks it/);
+  assert.match(prompt, /no style preferences and no 'spirit of the doc' inferences/);
+  // Discovery lives in the shared procedure, so every angle gets it: root,
+  // ancestors, and subtree governance.
+  assert.match(prompt, /in the ancestor directories of the files you review/);
+  assert.match(prompt, /each file governs only code at or below its own directory/);
+  // The empty case belongs to the reply contract's mandated line; the lens must
+  // not restate it, and no later section may contradict it.
+  assert.match(prompt, /No actionable findings\./);
+  assert.doesNotMatch(prompt, /return nothing/);
+  // The upstream spelling is CLAUDE.md; this package's rules live in AGENTS.md,
+  // so the documented-file name must not come back.
+  assert.doesNotMatch(prompt, /CLAUDE\.md/);
 });

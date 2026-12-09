@@ -98,6 +98,16 @@ test("only the librarian and the worker ship agent-specific skills", () => {
   assert.match(getAgentSpec("librarian").skills[0]!, /skills\/librarian$/);
 });
 
+test("only the worker opts into the project's context files", () => {
+  // The rest read the rule files themselves, at the point where they act on
+  // them, which beats a snapshot taken when the parent started.
+  const inheriting = AGENT_SPECS.filter((spec) => spec.inheritContextFiles === true);
+  assert.deepEqual(
+    inheriting.map((spec) => spec.name),
+    ["task"],
+  );
+});
+
 test("each agent registers one spawn tool with no type parameter", () => {
   const tools = agentTools(() => ({}) as any, "/root");
   const spawnTools = tools.filter((tool) => tool.name.endsWith("_spawn"));

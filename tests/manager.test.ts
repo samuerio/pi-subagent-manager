@@ -552,6 +552,35 @@ test("restoring a registry written by the file-based schema resumes with a usabl
   await second.manager.shutdown();
 });
 
+test("restore keeps a spec's inheritContextFiles so the resumed driver inherits rule files", async () => {
+  const inheriting = testSpec("worker", { inheritContextFiles: true });
+  const first = fixture({ getType: () => inheriting });
+  await first.manager.spawn("/root", {
+    path: "worker",
+    type: "worker",
+    task: "work",
+    wait: false,
+  });
+  await tick();
+  const saved = first.manager.saved();
+  // The stored side is complete: saved() clones the definition verbatim.
+  assert.equal(saved[0]!.definition.inheritContextFiles, true);
+  await first.manager.shutdown();
+
+  const second = fixture({ getType: () => inheriting });
+  second.manager.restore(saved);
+  const restored = second.manager.saved()[0]!;
+  assert.equal(restored.definition.inheritContextFiles, true);
+  await second.manager.steer("/root", "worker", "resume");
+  await tick();
+  // ensureDriver hands the normalized definition to the driver; a dropped
+  // field would resume with noContextFiles: true instead.
+  assert.equal(second.drivers.get("/root/worker")!.options.type.inheritContextFiles, true);
+  second.drivers.get("/root/worker")!.finish();
+  await second.manager.wait("/root", "worker");
+  await second.manager.shutdown();
+});
+
 test("save/restore retains definition snapshot and reopens JSONL on resume", async () => {
   const first = fixture();
   await first.manager.spawn("/root", {

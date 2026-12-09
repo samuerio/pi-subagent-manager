@@ -37,6 +37,7 @@ Relative-path children are **true forks** of their **lexical parent** (the path 
 - **Frozen:** later parent turns don't change the child's context.
 - **Subagent extensions:** the experimental extension selection is ignored on fork threads (it would break the byte-identical declarations); it still applies to independent roots.
 - **Independent roots** (`/k`) are not forks: spec system prompt, `modes.json` role-pinned model, no inherited history.
+- **Context files:** a fork child also carries the parent's captured `<project_context>`, because that section is part of the system bytes it replays. The per-spec `inheritContextFiles` flag governs independent roots only, so a fork always carries whatever the parent loaded.
 
 ## States
 

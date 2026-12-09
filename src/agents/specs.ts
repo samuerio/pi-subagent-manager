@@ -7,7 +7,7 @@ import {
   simplifierSpawnParameters,
   simplifierSystemPrompt,
 } from "./simplifier/target.ts";
-import { SIMPLIFIER_SYSTEM_PROMPT } from "./simplifier/rubric.ts";
+import { SIMPLIFIER_ANGLES, SIMPLIFIER_SYSTEM_PROMPT } from "./simplifier/rubric.ts";
 import { BRANCH_RESOLVE_RECIPE } from "./targets.ts";
 import { type AgentSpec, type AgentSpecName } from "../types.ts";
 
@@ -344,7 +344,7 @@ The reviewer reads the repo itself, so there is no prose channel: do not describ
  * prompt-enforced.
  */
 const READ_ONLY_TOOLS = [...REPORT_TOOLS, "read", "bash", "grep", "find", "ls"];
-export const SIMPLIFIER_DESCRIPTION = `Identifies and reports simplification opportunities: clarity, consistency, redundancy, and maintainability findings that preserve exact behavior.
+export const SIMPLIFIER_DESCRIPTION = `Identifies and reports review findings: clarity, consistency, redundancy, maintainability, and broken or stale rules in AGENTS.md or REVIEW_GUIDELINES.md.
 
 Spawns a read-only reviewer that reports findings instead of editing, so it can run alongside reviewer_spawn on the same target. You choose only what to review:
 - \`target: working-tree\` for uncommitted changes (omit targetRef)
@@ -352,7 +352,7 @@ Spawns a read-only reviewer that reports findings instead of editing, so it can 
 - \`target: commit\` + \`targetRef: abc1234\` for one commit
 - \`target: paths\` + \`targetRef: src/orch,docs/\` for these files or directories as they stand
 
-Optional \`angle\` narrows one child to one lens: \`reuse\`, \`simplification\`, \`efficiency\` or \`altitude\`; omit for the combined pass. For full coverage spawn four children, one per angle: the combined pass under-sweeps the reuse lens.
+Optional \`angle\` narrows one child to one lens: \`reuse\`, \`simplification\`, \`efficiency\`, \`altitude\` or \`conventions\`; omit for the combined pass. For full coverage spawn ${SIMPLIFIER_ANGLES.length} children, one per angle: the combined pass under-sweeps the reuse lens.
 
 The simplifier reads the repo itself: there is no prose channel beyond naming the scope. Each finding carries its location, a summary, evidence, concrete cost, a recommended fix, and the behavior the fix must preserve; you or a task child apply them and run the tests. Behavior-changing work is not for it; bugs belong to reviewer_spawn.`;
 
@@ -371,6 +371,10 @@ export const AGENT_SPECS: readonly AgentSpec[] = [
     icon: "\u{f121}",
     tools: [...REPORT_TOOLS, "read", "write", "edit", "bash", "grep", "find", "ls"],
     skills: [PLAYWRIGHT_CLI_SKILL_DIR],
+    // The only spec that writes code, so the project's own AGENTS.md files are
+    // worth loading before the child reads anything. Every other agent reads
+    // them itself, at the point where it acts on them.
+    inheritContextFiles: true,
   },
   {
     name: "finder",

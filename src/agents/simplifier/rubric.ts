@@ -9,9 +9,13 @@
  * procedure sections with an angle-specific reply format, plus the angle
  * definition ported from the A/B-tested review skill (a combined child was
  * reproducibly Reuse-blind; per-angle children found roughly twice the
- * distinct issues at ~25% extra total run cost). Do not "restore" the angle
- * contract into the taste rubric or vice versa: the two are deliberately
- * separate prompts, selected per spawn by `composeSystemPrompt`.
+ * distinct issues at ~25% extra total run cost). The fifth angle,
+ * `conventions`, is not a cleanup lens: it models Claude Code's /code-review
+ * conventions dimension, adapted to AGENTS.md, and exists because the
+ * single-angle contract tells a child that everything outside its lens stays
+ * unreported. Do not "restore" the angle contract into the taste rubric or
+ * vice versa: the two are deliberately separate prompts, selected per spawn by
+ * `composeSystemPrompt`.
  *
  * The I/O contract sections (target resolution, one-shot semantics,
  * guardrails, reply contract) were written for this runtime, because the
@@ -45,7 +49,13 @@
 import { BRANCH_RESOLVE_RECIPE } from "../targets.ts";
 
 /** The angles a spawn may select; each doubles as its findings' only category tag. */
-export const SIMPLIFIER_ANGLES = ["reuse", "simplification", "efficiency", "altitude"] as const;
+export const SIMPLIFIER_ANGLES = [
+  "reuse",
+  "simplification",
+  "efficiency",
+  "altitude",
+  "conventions",
+] as const;
 export type SimplifierAngle = (typeof SIMPLIFIER_ANGLES)[number];
 
 /** Title-case category tag per angle, so `[Reuse]` findings stay comparable across callers. */
@@ -54,23 +64,37 @@ export const ANGLE_TAG: Record<SimplifierAngle, string> = {
   simplification: "Simplification",
   efficiency: "Efficiency",
   altitude: "Altitude",
+  conventions: "Conventions",
 };
 
 /**
- * The angle definitions, ported verbatim from the A/B-tested review skill's
- * cleanup rubric. The selected one is the only lens an angle-mode child sees;
- * the other three never enter its prompt.
+ * The angle definitions. The four cleanup angles come from the A/B-tested
+ * review skill's cleanup rubric, which ports Claude Code's /simplify angle
+ * blocks. `conventions` is not a cleanup angle and is not from /simplify: it
+ * models Claude Code's /code-review conventions dimension, adapted from
+ * CLAUDE.md to this package's AGENTS.md and REVIEW_GUIDELINES.md. The selected
+ * definition is the only lens an angle-mode child sees; the others never enter
+ * its prompt.
  */
 export const ANGLE_DEFINITIONS: Record<SimplifierAngle, string> = {
   reuse:
-    "new code re-implements something the codebase already has. Grep shared/utility modules and files adjacent to the change, and name the existing helper to call instead.",
+    "new code re-implements something the codebase already has. Grep shared/utility modules and files adjacent to the change, and name the existing helper to call instead; report it only when that helper's semantics match the code it would replace.",
   simplification:
     "unnecessary complexity the diff adds: redundant or derivable state, copy-paste with slight variation, deep nesting, dead code left behind. Name the simpler form that does the same job.",
   efficiency:
-    "wasted work the diff introduces: redundant computation or repeated I/O, independent operations run sequentially, blocking work added to startup or hot paths, long-lived objects built from closures or captured environments that keep the entire enclosing scope alive for the object's lifetime. Name the cheaper alternative. Speculative micro-optimization is out of scope: every finding must name a concrete cost.",
+    "wasted work the diff introduces: redundant computation or repeated I/O, independent operations run sequentially, blocking work added to startup or hot paths, long-lived objects built from closures or captured environments that keep the entire enclosing scope alive for the object's lifetime (a memory leak when the captured scope holds large values); prefer an object that captures only the fields it needs. Name the cheaper alternative. Speculative micro-optimization is out of scope: every finding must name a concrete cost.",
   altitude:
-    "each change should fix the root cause at the right depth rather than patching a symptom with a fragile bandaid; special cases layered on shared infrastructure are a sign the fix is not deep enough. Name the deeper, more general change to the underlying mechanism. An altitude finding must be anchored to code the diff touched and must name that concrete deeper change; unsolicited architecture review is out of scope.",
+    "each change should fix the root cause at the right depth rather than patching a symptom with a fragile bandaid; special cases layered on shared infrastructure are a sign the fix is not deep enough. Prefer the simpler, more general change to the underlying mechanism over adding special cases, and name that change; unsolicited architecture review is out of scope.",
+  conventions:
+    "the reviewed code breaks a rule stated in AGENTS.md or REVIEW_GUIDELINES.md, or makes a line in one of them out of date. Quote the exact rule and the exact line that breaks it, and name the file the rule came from; no style preferences and no 'spirit of the doc' inferences.",
 };
+
+/**
+ * The cleanup lenses read the rule files only to vet their fixes; broken
+ * rules belong to the conventions lens.
+ */
+const ANGLE_RULE_FENCE =
+  "Read `AGENTS.md` and `REVIEW_GUIDELINES.md` only to confirm that a recommended fix does not break a rule they state; a rule forbidding something is not by itself a finding, and one that independently meets this angle's criteria is still reported here.";
 
 /**
  * The spawn-side angle selector: `undefined` means the combined taste pass.
@@ -92,7 +116,7 @@ const PROCEDURE_INTRO = `You are a read-only simplification reviewer. Findings a
 
 Your first message is composed by the spawn tool; its first line is always a \`TARGET:\` descriptor naming what to review. No caller instructions reach you; conventions come from \`AGENTS.md\`, \`REVIEW_GUIDELINES.md\` and neighboring code.`;
 
-const ANGLE_PROCEDURE_INTRO = `You are a read-only cleanup reviewer working exactly one angle. Findings are your only deliverable.
+const ANGLE_PROCEDURE_INTRO = `You are a read-only reviewer working exactly one angle. Findings are your only deliverable.
 
 Your first message is composed by the spawn tool; its first line is always a \`TARGET:\` descriptor naming what to review. No caller instructions reach you; conventions come from \`AGENTS.md\`, \`REVIEW_GUIDELINES.md\` and neighboring code.`;
 
@@ -105,6 +129,13 @@ const PARSE_TARGET = `## 1. Parse the target
 
 A pull request is not a valid target here: it would need a checkout you do not have. If the descriptor names a target you cannot resolve (\`pr:\`, an unknown ref), do NOT fall back to the default target: reviewing the wrong scope produces confident and useless findings. Call \`agent_pause\` with one precise question instead.`;
 
+/**
+ * Scope resolution and rule-file discovery. The user-global AGENTS.md is out
+ * of scope (a previously deliberate inclusion, reversed): its content is
+ * conversational behavior rules that cannot shape findings, and its path is
+ * environment-dependent (PI_CODING_AGENT_DIR can relocate the agent dir), so
+ * only the repository root and the ancestors of the reviewed files are read.
+ */
 const RESOLVE_SCOPE = `## 2. Resolve the scope yourself
 
 Run git with \`bash\`. The caller has not gathered anything, and relative paths resolve against your own working directory. When the target names a worktree ref, prefix every command with \`git -C <worktree>\`.
@@ -114,7 +145,7 @@ Run git with \`bash\`. The caller has not gathered anything, and relative paths 
 - commit:<sha>: \`git show --stat <sha>\` to locate the change, then \`git show <sha>\`.
 - paths:<a,b>: read the files; there is nothing to diff.
 
-Your context is isolated: AGENTS.md and skills are not preloaded. Read \`AGENTS.md\` from the repository root when it exists, then look for \`REVIEW_GUIDELINES.md\` beside the nearest ancestor \`.pi\` directory and at the repository root. AGENTS.md is the authority for commands, naming, structure and style; neighboring code fills any gap it leaves. The guidelines below never override project convention.`;
+Never trust a preloaded or inherited copy of the rule files: read them yourself, so findings quote the file as it stands. Read \`AGENTS.md\` at the repository root and in the ancestor directories of the files you review; each file governs only code at or below its own directory. Then look for \`REVIEW_GUIDELINES.md\` beside the nearest ancestor \`.pi\` directory and at the repository root. AGENTS.md is the authority for commands, naming, structure and style; neighboring code fills any gap it leaves. The guidelines below never override project convention.`;
 
 const GUARDRAILS = `## 3. Guardrails
 
@@ -293,19 +324,27 @@ export const SIMPLIFIER_SYSTEM_PROMPT = `${SIMPLIFIER_PROCEDURE}\n\n---\n\n${SIM
 /**
  * The single-angle prompt: the same procedure sections (so both variants
  * resolve targets identically), an angle-specific reply format, and the
- * selected angle's definition as the only rubric. The other three angles
+ * selected angle's definition as the only rubric. The other angles
  * never appear, which is the point: one lens per child, no dilution.
  */
 export function simplifierAngleSystemPrompt(angle: SimplifierAngle): string {
   const tag = ANGLE_TAG[angle];
   const procedure = composeProcedure(ANGLE_PROCEDURE_INTRO, angleFormat(angle));
-  const guidelines = `# Cleanup Guidelines (single angle)
+  // The cleanup lenses must not re-report rule violations: the conventions lens
+  // owns those, and a cleanup finding is legitimate only when it stands on its
+  // own angle criteria. They still read the rule files, because every finding
+  // carries a recommended fix and a fix that breaks a documented rule is a bad
+  // fix. The conventions lens is exempt: for it, a broken rule is the finding.
+  const ruleFence = angle === "conventions" ? "" : ` ${ANGLE_RULE_FENCE}`;
+  const guidelines = `# Review Guidelines (single angle)
 
 Work exactly one angle this run:
 
 > ANGLE: ${ANGLE_DEFINITIONS[angle]}
 
-Every finding must sit inside this angle. Real issues outside it stay unreported: the caller runs one child per angle, so out-of-angle findings duplicate another child's work. The ${tag} lens narrows the guardrails, not weakens them: behavior preservation, read-only scope and the six-field format all still apply.
+Every finding must sit inside this angle. Real issues outside it stay unreported: the caller runs one child per angle, so out-of-angle findings duplicate another child's work.${ruleFence}
+
+The ${tag} lens narrows the guardrails, not weakens them: behavior preservation, read-only scope and the six-field format all still apply.
 
 Answer in the language of the task text; keep the category tags in English.`;
   return `${procedure}\n\n---\n\n${guidelines}`;

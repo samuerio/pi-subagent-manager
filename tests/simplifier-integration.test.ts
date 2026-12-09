@@ -32,7 +32,9 @@ test(
       {
         specs: [...AGENT_SPECS],
         onRequest: (request) =>
-          request.path === "/reuse" ? answer("No actionable findings.") : answer("parent answer"),
+          request.path === "/reuse" || request.path === "/conventions"
+            ? answer("No actionable findings.")
+            : answer("parent answer"),
       },
       // The harness already pins both roles to the offline provider through
       // the modes.json it writes; this child needs no model override.
@@ -56,7 +58,7 @@ test(
         // The angle contract, not the taste rubric: single-angle procedure
         // header, the reuse definition, the angle fallback line.
         assert.match(child.system, /# Simplifier Procedure/);
-        assert.match(child.system, /# Cleanup Guidelines \(single angle\)/);
+        assert.match(child.system, /# Review Guidelines \(single angle\)/);
         assert.match(
           child.system,
           /> ANGLE: new code re-implements something the codebase already has/,
@@ -65,13 +67,44 @@ test(
         assert.match(child.system, /No actionable findings\./);
         assert.doesNotMatch(child.system, /# Simplification Guidelines/);
         assert.doesNotMatch(child.system, /No actionable simplification findings\./);
-        // The other three lenses never enter the child's prompt.
+        // The other lenses never enter the child's prompt.
         assert.doesNotMatch(child.system, /Name the simpler form that does the same job/);
         assert.doesNotMatch(child.system, /Name the cheaper alternative/);
-        assert.doesNotMatch(child.system, /Name the deeper, more general change/);
+        assert.doesNotMatch(child.system, /Prefer the simpler, more general change/);
+        assert.doesNotMatch(child.system, /spirit of the doc/);
         // The composed first message narrows with the lens.
         assert.match(child.messagesText, /TARGET: working-tree/);
         assert.match(child.messagesText, /Report Reuse findings for the current code changes/);
+
+        // The fifth angle is not a cleanup lens; it carries its own contract on
+        // the wire and none of the cleanup definitions leak into it.
+        const ruler = await tool<ThreadView>(session, "simplifier_spawn", {
+          description: "Test spawn",
+          path: "/conventions",
+          target: "working-tree",
+          angle: "conventions",
+          wait: true,
+        });
+        assert.equal(ruler.type, "simplifier");
+        assert.equal(ruler.state, "completed");
+        assert.equal(ruler.output, "No actionable findings.");
+        assert.deepEqual(errors, []);
+        const ruleChild = requests.find((request) => request.path === "/conventions");
+        assert.ok(ruleChild, "the conventions session ran");
+        assert.match(
+          ruleChild.system,
+          /> ANGLE: the reviewed code breaks a rule stated in AGENTS\.md or REVIEW_GUIDELINES\.md/,
+        );
+        assert.match(ruleChild.system, /### \[Conventions\] Concise actionable title/);
+        assert.match(ruleChild.system, /No actionable findings\./);
+        assert.doesNotMatch(ruleChild.system, /name the existing helper to call instead/);
+        assert.doesNotMatch(ruleChild.system, /Name the simpler form that does the same job/);
+        assert.doesNotMatch(ruleChild.system, /Name the cheaper alternative/);
+        assert.doesNotMatch(ruleChild.system, /Prefer the simpler, more general change/);
+        assert.match(
+          ruleChild.messagesText,
+          /Report Conventions findings for the current code changes/,
+        );
         await close(session);
       },
     );
@@ -108,7 +141,7 @@ test(
         // No angle: the shipped taste prompt, unchanged.
         assert.match(child.system, /# Simplification Guidelines/);
         assert.match(child.system, /No actionable simplification findings\./);
-        assert.doesNotMatch(child.system, /# Cleanup Guidelines \(single angle\)/);
+        assert.doesNotMatch(child.system, /# Review Guidelines \(single angle\)/);
         assert.match(
           child.messagesText,
           /Report simplification findings for the current code changes/,
@@ -138,7 +171,7 @@ test(
             angle: "style",
             wait: false,
           }),
-          /angle must be one of reuse, simplification, efficiency, altitude/,
+          /angle must be one of reuse, simplification, efficiency, altitude, conventions/,
         );
         assert.deepEqual(errors, []);
         // Rejection happens in compose, before any thread state exists.

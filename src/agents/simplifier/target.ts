@@ -64,8 +64,7 @@ export const simplifierSpawnParameters = targetParameters(
       Type.Union(
         SIMPLIFIER_ANGLES.map((angle) => Type.Literal(angle)),
         {
-          description:
-            "Narrow this child to one lens. Omit for the combined pass; for full coverage spawn four children, one per angle, and run them in parallel.",
+          description: `Narrow this child to one lens. Omit for the combined pass; for full coverage spawn ${SIMPLIFIER_ANGLES.length} children, one per angle, and run them in parallel.`,
         },
       ),
     ),
@@ -105,7 +104,7 @@ export function composeSimplifierTask(params: ComposeParams): string {
     targets: SIMPLIFIER_TARGETS,
     focus: angle === undefined ? SIMPLIFIER_FOCUS : simplifierFocus(`${ANGLE_TAG[angle]} findings`),
     instruction:
-      "Read AGENTS.md from the repository root and REVIEW_GUIDELINES.md beside the nearest ancestor `.pi` directory and at the repository root yourself; resolve the scope from git and the working directory; do not ask for context.",
+      "Read `AGENTS.md` and `REVIEW_GUIDELINES.md` yourself as section 2 describes; resolve the scope from git and the working directory; do not ask for context.",
   });
 }
 
