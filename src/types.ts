@@ -83,8 +83,22 @@ export interface AgentSpec {
   systemPrompt: string;
   /** Complete tool allowlist for the child process; names outside it are blocked. */
   tools: string[];
-  /** Absolute skill directory allowlist for the child process. */
-  skills: string[];
+  /**
+   * Extra skill files or directories loaded explicitly for this child. Auto-discovery
+   * stays off, so this list plus `inheritSkills` is the child's whole skill surface.
+   */
+  additionalSkillPaths: string[];
+  /**
+   * Inherit skills discovered for the main session: `true` loads all of them, an
+   * array selects by skill name (the SKILL.md frontmatter `name`, not the directory
+   * name). Discovery is filesystem/configuration discovery, so CLI-only skill flags
+   * and the main session's own additional paths are not covered.
+   *
+   * Applies to fresh-root children only. A fork child replays the parent's captured
+   * system bytes for the provider's prompt-cache prefix, and that prompt already
+   * carries the parent's skill section, so this flag cannot change it.
+   */
+  inheritSkills?: boolean | string[];
   /**
    * Load the project's context files (AGENTS.md and friends) into this child's
    * system prompt. Off by default: a spec that needs the rules reads them

@@ -26,7 +26,7 @@ test("the simplifier sits second to last, before the reviewer", () => {
 
 test("the simplifier reuses the worker role and its own display tokens", () => {
   assert.equal(simplifier.role, "subagents");
-  assert.deepEqual(simplifier.skills, []);
+  assert.deepEqual(simplifier.additionalSkillPaths, []);
   assert.ok(AGENT_COLORS.includes(simplifier.color as (typeof AGENT_COLORS)[number]));
   assert.match(simplifier.icon ?? "", /^\p{Co}$/u);
   for (const spec of AGENT_SPECS) {

@@ -169,9 +169,9 @@ model picker; the editor border carries the active mode label and a mode-colored
 superseded: remove it from your extensions, otherwise it re-takes the single custom-editor slot,
 disables subagent tree navigation, and renames this command to `/mode:1`/`/mode:2`.
 
-| Role        | Serves                                                            |
-| ----------- | ----------------------------------------------------------------- |
-| `oracle`    | `oracle_spawn`                                                    |
+| Role        | Serves                                                                                |
+| ----------- | ------------------------------------------------------------------------------------- |
+| `oracle`    | `oracle_spawn`                                                                        |
 | `subagents` | `task_spawn`, `finder_spawn`, `librarian_spawn`, `simplifier_spawn`, `reviewer_spawn` |
 
 ```json
@@ -217,7 +217,12 @@ Every agent spec carries a complete tool allowlist; there is no block list and n
   `agent_pause`, `agent_stop`) and the spawn verbs are ordinary allowlist entries. No built-in spec
   lists a spawn verb, so no built-in agent can delegate: only `/root` spawns. Nesting is reached by
   naming a path whose parent thread already exists.
-- Skills are an exact per-spec allowlist: discovery is off, and only the spec's `skills` paths load.
+- Skills are an explicit per-spec list: discovery is off, so only the spec's `additionalSkillPaths`
+  load, plus whatever `inheritSkills` selects. `inheritSkills: true` inherits every skill discovered
+  for the main session; `inheritSkills: ["name", ...]` picks skills by their SKILL.md frontmatter
+  name. Inheritance is filesystem/configuration discovery, not an exact copy of the main session:
+  CLI-only skill flags and the main session's own additional paths are not inherited. Forks ignore
+  the setting (their system prompt is the parent's captured bytes) and say so with a diagnostic.
 
 ## Max Levels (`maxLevels`)
 

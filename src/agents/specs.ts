@@ -29,9 +29,6 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 /** The only skill shipped with an agent; resolved once so the child gets a stable absolute path. */
 const LIBRARIAN_SKILL_DIR = path.join(__dirname, "librarian", "skills", "librarian");
 
-/** Browser automation for end-to-end tests; shipped beside the spec so it travels with the package. */
-const PLAYWRIGHT_CLI_SKILL_DIR = path.join(__dirname, "task", "skills", "playwright-cli");
-
 const TASK_SYSTEM_PROMPT = `You are pi, a powerful AI coding agent.
 
 When invoking the Read tool, ALWAYS use absolute paths.
@@ -369,8 +366,24 @@ export const AGENT_SPECS: readonly AgentSpec[] = [
     role: "subagents",
     color: "mdCode",
     icon: "\u{f121}",
-    tools: [...REPORT_TOOLS, "read", "write", "edit", "bash", "grep", "find", "ls"],
-    skills: [PLAYWRIGHT_CLI_SKILL_DIR],
+    // web_search/web_fetch are bridged from the root session: `task` never loads
+    // pi-web-search itself, so execution stays in the main session.
+    tools: [
+      ...REPORT_TOOLS,
+      "read",
+      "write",
+      "edit",
+      "bash",
+      "grep",
+      "find",
+      "ls",
+      "web_search",
+      "web_fetch",
+    ],
+    // Browser automation is inherited by name from the main session instead of being
+    // shipped with the package, so one installed copy serves both.
+    additionalSkillPaths: [],
+    inheritSkills: ["playwright-cli"],
     // The only spec that writes code, so the project's own AGENTS.md files are
     // worth loading before the child reads anything. Every other agent reads
     // them itself, at the point where it acts on them.
@@ -384,7 +397,7 @@ export const AGENT_SPECS: readonly AgentSpec[] = [
     color: "syntaxVariable",
     icon: "\u{f002}",
     tools: [...READ_ONLY_TOOLS],
-    skills: [],
+    additionalSkillPaths: [],
   },
   {
     name: "oracle",
@@ -394,7 +407,7 @@ export const AGENT_SPECS: readonly AgentSpec[] = [
     color: "mdLink",
     icon: "\u{f0821}",
     tools: [...READ_ONLY_TOOLS],
-    skills: [],
+    additionalSkillPaths: [],
   },
   {
     name: "librarian",
@@ -404,7 +417,7 @@ export const AGENT_SPECS: readonly AgentSpec[] = [
     color: "thinkingXhigh",
     icon: "\u{f040}",
     tools: [...READ_ONLY_TOOLS],
-    skills: [LIBRARIAN_SKILL_DIR],
+    additionalSkillPaths: [LIBRARIAN_SKILL_DIR],
   },
   {
     name: "simplifier",
@@ -419,7 +432,7 @@ export const AGENT_SPECS: readonly AgentSpec[] = [
     color: "syntaxKeyword",
     icon: "\u{f0d0}",
     tools: [...READ_ONLY_TOOLS],
-    skills: [],
+    additionalSkillPaths: [],
   },
   {
     name: "reviewer",
@@ -433,7 +446,7 @@ export const AGENT_SPECS: readonly AgentSpec[] = [
     color: "toolDiffAdded",
     icon: "\u{f00c}",
     tools: [...READ_ONLY_TOOLS],
-    skills: [],
+    additionalSkillPaths: [],
   },
 ];
 
@@ -490,16 +503,28 @@ export function spawnToolName(name: string): string {
  * allowlist so prose can never drift from it. Working tools come first: the
  * caller decides on work tools and already owns the agent_* orchestration
  * plumbing itself.
+ *
+ * The skill note states the spec contract, not the host's current state: a
+ * whitelisted name the host happens to lack still reads as inherited here, and
+ * the spawn reports that gap as a diagnostic.
  */
-export function toolSurface(spec: Pick<AgentSpec, "name" | "tools">): string {
+export function toolSurface(spec: Pick<AgentSpec, "name" | "tools" | "inheritSkills">): string {
   const working = spec.tools.filter((name) => !name.startsWith("agent_"));
   const plumbing = spec.tools.filter((name) => name.startsWith("agent_"));
   const listed = [...working, ...plumbing].join(", ");
+  const skills = spec.inheritSkills;
+  let skillNote = "";
+  if (skills === true) {
+    skillNote = " It also loads every skill discovered for the main session.";
+  } else if (Array.isArray(skills) && skills.length > 0) {
+    const names = skills.map((name) => `\`${name}\``).join(", ");
+    skillNote = ` It also loads the main session's ${skills.length === 1 ? "skill" : "skills"} ${names}.`;
+  }
   // Read-only specs still carry bash, so a bare list would not make the
   // boundary obvious; state it.
   const writes = spec.tools.some((name) => name === "edit" || name === "write");
   // A usage norm for the caller, not an allowlist guarantee: these specs
   // carry bash, and read-only behavior is prompt-enforced.
   const readOnlyNote = writes ? "" : " It is read-only: it does not modify files.";
-  return `${spec.name} has access to the following tools: ${listed}.${readOnlyNote}`;
+  return `${spec.name} has access to the following tools: ${listed}.${skillNote}${readOnlyNote}`;
 }

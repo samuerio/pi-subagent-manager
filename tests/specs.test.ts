@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import * as path from "node:path";
 import { test } from "node:test";
 import {
   AGENT_SPECS,
@@ -55,6 +54,30 @@ test("spawn tool descriptions carry the generated tool surface", () => {
   }
 });
 
+test("toolSurface states inherited skills without inventing a count", () => {
+  const base = { name: "probe", tools: ["read", "write"] };
+  assert.equal(
+    toolSurface({ ...base, inheritSkills: ["alpha"] }),
+    "probe has access to the following tools: read, write. " +
+      "It also loads the main session's skill `alpha`.",
+  );
+  assert.equal(
+    toolSurface({ ...base, inheritSkills: ["alpha", "beta"] }),
+    "probe has access to the following tools: read, write. " +
+      "It also loads the main session's skills `alpha`, `beta`.",
+  );
+  assert.equal(
+    toolSurface({ ...base, inheritSkills: true }),
+    "probe has access to the following tools: read, write. " +
+      "It also loads every skill discovered for the main session.",
+  );
+  // The read-only note still closes the sentence when nothing is inherited.
+  assert.equal(
+    toolSurface({ name: "probe", tools: ["read"] }),
+    "probe has access to the following tools: read. It is read-only: it does not modify files.",
+  );
+});
+
 test("no agent delegates; every agent reports progress and pauses", () => {
   const spawnVerbs = AGENT_SPECS.map((spec) => spawnToolName(spec.name));
   for (const spec of AGENT_SPECS) {
@@ -85,17 +108,20 @@ test("no agent carries a model; routing is a role name", () => {
   assert.equal(getAgentSpec("oracle").role, "oracle");
 });
 
-test("only the librarian and the worker ship agent-specific skills", () => {
-  const withSkills = AGENT_SPECS.filter((spec) => spec.skills.length > 0);
+test("only the librarian ships a skill; the worker inherits its one skill by name", () => {
+  const withSkills = AGENT_SPECS.filter((spec) => spec.additionalSkillPaths.length > 0);
   assert.deepEqual(
     withSkills.map((spec) => spec.name),
-    ["task", "librarian"],
+    ["librarian"],
   );
+  assert.match(getAgentSpec("librarian").additionalSkillPaths[0]!, /skills\/librarian$/);
+  // Browser automation travels with the main session instead of the package.
+  assert.deepEqual(getAgentSpec("task").additionalSkillPaths, []);
+  assert.deepEqual(getAgentSpec("task").inheritSkills, ["playwright-cli"]);
   assert.deepEqual(
-    getAgentSpec("task").skills.map((dir) => path.basename(dir)),
-    ["playwright-cli"],
+    AGENT_SPECS.filter((spec) => spec.inheritSkills !== undefined).map((spec) => spec.name),
+    ["task"],
   );
-  assert.match(getAgentSpec("librarian").skills[0]!, /skills\/librarian$/);
 });
 
 test("only the worker opts into the project's context files", () => {

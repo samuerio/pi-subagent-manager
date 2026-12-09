@@ -15,7 +15,7 @@ const SPEC: AgentSpec = {
 
 Do the work yourself.`,
   tools: ["read", "bash", "find", "agent_update", "agent_pause"],
-  skills: [],
+  additionalSkillPaths: [],
   role: "subagents",
 };
 

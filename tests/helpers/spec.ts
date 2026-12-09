@@ -11,7 +11,7 @@ export function testSpec(name = "worker", overrides: Partial<AgentSpec> = {}): A
     description: `${name} test agent`,
     systemPrompt: "child prompt",
     tools: [],
-    skills: [],
+    additionalSkillPaths: [],
     role: "subagents",
     ...overrides,
   };

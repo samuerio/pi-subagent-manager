@@ -28,7 +28,8 @@ import {
   DurableMailbox,
 } from "./mailbox.ts";
 import { TranscriptChannel } from "./transcript.ts";
-import { discoverSubagentExtensions, selectSubagentExtensions } from "./extensions.ts";
+import { discoverSubagentResources, selectSubagentExtensions } from "./extensions.ts";
+import { EMPTY_INHERITED_SKILLS, pickInheritedSkills } from "./skills.ts";
 import type { InheritedToolSource } from "./inherited-tools.ts";
 import {
   captureToEntry,
@@ -225,20 +226,20 @@ export function createDriverFactory(
   const createDriver: DriverFactory = async (options) => {
     options.signal.throwIfAborted();
     const ctx = getRootContext();
+    // Every info diagnostic in this factory carries the same shape; only the text differs.
+    const note = (message: string) =>
+      options.onEvent({
+        kind: "diagnostic",
+        diagnostic: { level: "info", source: options.path, message },
+      });
     // Tool policy is a startup snapshot; retained live sessions keep their selected set.
     // Forks force it off: extension tools would break the byte-identical declaration set.
     const rawExtensionSelection = getSubagentExtensions();
     const extensionSelection = options.fork ? false : rawExtensionSelection;
     if (options.fork && rawExtensionSelection !== false) {
-      options.onEvent({
-        kind: "diagnostic",
-        diagnostic: {
-          level: "info",
-          source: options.path,
-          message:
-            "subagent extension selection is ignored on fork threads (declared tools must mirror the parent byte-for-byte)",
-        },
-      });
+      note(
+        "subagent extension selection is ignored on fork threads (declared tools must mirror the parent byte-for-byte)",
+      );
     }
     const rootId = ctx.sessionManager.getSessionId();
     if (!/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(rootId))
@@ -479,14 +480,45 @@ export function createDriverFactory(
         );
     const declared = new Set(activeToolNames);
     const projectTrusted = ctx.isProjectTrusted?.() ?? false;
-    const extensionPaths =
+    const extensionsRequested = !(
       extensionSelection === false ||
       (Array.isArray(extensionSelection) && !extensionSelection.length)
-        ? []
-        : selectSubagentExtensions(
-            await discoverSubagentExtensions({ cwd: ctx.cwd, agentDir, projectTrusted }),
-            extensionSelection,
-          );
+    );
+    // A fork replays the parent's captured system bytes, so the skill section cannot
+    // change; skip both the inheritance and the discovery that would feed it.
+    const rawSkillSelection = options.type.inheritSkills;
+    const rawSkillRequested =
+      rawSkillSelection === true ||
+      (Array.isArray(rawSkillSelection) && rawSkillSelection.length > 0);
+    const skillsRequested = !options.fork && rawSkillRequested;
+    if (options.fork && rawSkillRequested) {
+      note(
+        "inheritSkills is ignored on fork threads (a fork replays the parent's system prompt, which carries no skill section)",
+      );
+    }
+    const discovered =
+      extensionsRequested || skillsRequested
+        ? await discoverSubagentResources({ cwd: ctx.cwd, agentDir, projectTrusted })
+        : { extensions: [], skills: [] };
+    const extensionPaths = extensionsRequested
+      ? selectSubagentExtensions(discovered.extensions, extensionSelection)
+      : [];
+    const inheritedSkills = skillsRequested
+      ? pickInheritedSkills({
+          selection: rawSkillSelection,
+          discovered: discovered.skills,
+          additionalSkillPaths: options.type.additionalSkillPaths,
+          cwd: ctx.cwd,
+          agentDir,
+        })
+      : EMPTY_INHERITED_SKILLS;
+    for (const name of inheritedSkills.missing)
+      note(`inheritSkills: skill "${name}" not found in the main session`);
+    for (const name of inheritedSkills.shadowed)
+      note(`inheritSkills: skill "${name}" shadowed by the spec's own copy`);
+    // A dropped SKILL.md is the usual reason a name looks absent.
+    for (const warning of inheritedSkills.warnings)
+      note(`inheritSkills: skill discovery warning: ${warning}`);
     const subagentExtensions = extensionPaths.length > 0;
     // Keep discovery settings OUT of this loader: reload() resolves packages with
     // auto-install enabled. An empty in-memory package/resource list ensures it
@@ -590,7 +622,12 @@ export function createDriverFactory(
       // Discovery off; `additionalSkillPaths` still applies, so the two compose
       // into an exact per-spec skill allowlist.
       noSkills: true,
-      additionalSkillPaths: [...(options.type.skills ?? [])],
+      // Spec paths first: Pi resolves a duplicate skill name by first occurrence, so
+      // a spec that ships its own copy keeps it and the inherited one is dropped.
+      additionalSkillPaths: [
+        ...(options.type.additionalSkillPaths ?? []),
+        ...inheritedSkills.paths,
+      ],
       noPromptTemplates: true,
       // Opt-in per spec; see AgentSpec.inheritContextFiles for the default and the fork caveat.
       noContextFiles: !(options.type.inheritContextFiles ?? false),

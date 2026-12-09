@@ -27,16 +27,24 @@ async function isManagerExtension(file: string, packageRoot?: string): Promise<b
   }
 }
 
+export interface DiscoveredSubagentResources {
+  /** Extension entry files, in resolver order, deduplicated by real path. */
+  extensions: string[];
+  /** Skill files or directories, in resolver order, deduplicated by real path. */
+  skills: string[];
+}
+
 /**
  * The public ExtensionAPI cannot inspect the main session's resource loader. This is
- * deliberately filesystem/configuration discovery, not exact main-set inheritance: CLI-only,
- * inline and built-in extensions are not reloaded. Missing packages are never installed.
+ * deliberately filesystem/configuration discovery, not exact main-set inheritance: CLI-only
+ * and inline extensions are not reloaded, CLI-only skill paths are not inherited, and the
+ * main session's own additional paths are invisible here. Missing packages are never installed.
  */
-export async function discoverSubagentExtensions(options: {
+export async function discoverSubagentResources(options: {
   cwd: string;
   agentDir: string;
   projectTrusted: boolean;
-}): Promise<string[]> {
+}): Promise<DiscoveredSubagentResources> {
   const settingsManager = SettingsManager.create(options.cwd, options.agentDir, {
     projectTrusted: options.projectTrusted,
   });
@@ -46,17 +54,29 @@ export async function discoverSubagentExtensions(options: {
   // Reuse it so index/manifest precedence, ignore rules and disabled-resource
   // patterns stay identical to Pi instead of bypassing them with a second scan.
   const resources = await packages.resolve(async () => "skip");
-  const paths: string[] = [];
-  const seen = new Set<string>();
+  // Disabled resources are filtered per type: a user who turned a skill off does not
+  // want it reappearing in every inheriting child. Dedupe is per type, by real path,
+  // because the same package may be reachable through more than one configured path.
+  const seen = { extensions: new Set<string>(), skills: new Set<string>() };
+  const unique = async (kind: keyof typeof seen, file: string): Promise<string | undefined> => {
+    const resolved = await canonical(file);
+    if (seen[kind].has(resolved)) return undefined;
+    seen[kind].add(resolved);
+    return resolved;
+  };
+  const result: DiscoveredSubagentResources = { extensions: [], skills: [] };
   for (const resource of resources.extensions) {
     if (!resource.enabled || resource.path.startsWith("builtin:")) continue;
     if (await isManagerExtension(resource.path, resource.metadata.packageRoot)) continue;
-    const resolved = await canonical(resource.path);
-    if (seen.has(resolved)) continue;
-    seen.add(resolved);
-    paths.push(resolved);
+    const resolved = await unique("extensions", resource.path);
+    if (resolved !== undefined) result.extensions.push(resolved);
   }
-  return paths;
+  for (const resource of resources.skills) {
+    if (!resource.enabled) continue;
+    const resolved = await unique("skills", resource.path);
+    if (resolved !== undefined) result.skills.push(resolved);
+  }
+  return result;
 }
 
 /** Intersect saved selections with current trusted discovery; never load arbitrary saved paths. */

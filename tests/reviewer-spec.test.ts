@@ -28,7 +28,7 @@ test("the reviewer sits last in the shipped roster", () => {
 
 test("the reviewer reuses the worker role and display tokens", () => {
   assert.equal(reviewer.role, "subagents");
-  assert.deepEqual(reviewer.skills, []);
+  assert.deepEqual(reviewer.additionalSkillPaths, []);
   assert.ok(AGENT_COLORS.includes(reviewer.color as (typeof AGENT_COLORS)[number]));
   assert.match(reviewer.icon ?? "", /^\p{Co}$/u);
 });

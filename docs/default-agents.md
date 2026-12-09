@@ -10,20 +10,21 @@ existing agent's history.
 
 ## The six agents
 
-| Agent        | Spawn tool         | Role        | Tool allowlist                                                                           |
-| ------------ | ------------------ | ----------- | ---------------------------------------------------------------------------------------- |
-| `task`       | `task_spawn`       | `subagents` | read, write, edit, bash, grep, find, ls, progress/pause, plus its `playwright-cli` skill |
-| `finder`     | `finder_spawn`     | `subagents` | read, bash, grep, find, ls, progress/pause                                               |
-| `oracle`     | `oracle_spawn`     | `oracle`    | read, bash, grep, find, ls, progress/pause                                               |
-| `librarian`  | `librarian_spawn`  | `subagents` | read, bash, grep, find, ls, progress/pause, plus its `librarian` skill                   |
-| `simplifier` | `simplifier_spawn` | `subagents` | read, bash, grep, find, ls, progress/pause                                               |
-| `reviewer`   | `reviewer_spawn`   | `subagents` | read, bash, grep, find, ls, progress/pause                                               |
+| Agent        | Spawn tool         | Role        | Tool allowlist                                                                                                            |
+| ------------ | ------------------ | ----------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `task`       | `task_spawn`       | `subagents` | read, write, edit, bash, grep, find, ls, web_search, web_fetch, progress/pause, plus the inherited `playwright-cli` skill |
+| `finder`     | `finder_spawn`     | `subagents` | read, bash, grep, find, ls, progress/pause                                                                                |
+| `oracle`     | `oracle_spawn`     | `oracle`    | read, bash, grep, find, ls, progress/pause                                                                                |
+| `librarian`  | `librarian_spawn`  | `subagents` | read, bash, grep, find, ls, progress/pause, plus its `librarian` skill                                                    |
+| `simplifier` | `simplifier_spawn` | `subagents` | read, bash, grep, find, ls, progress/pause                                                                                |
+| `reviewer`   | `reviewer_spawn`   | `subagents` | read, bash, grep, find, ls, progress/pause                                                                                |
 
 - **`task`** does the work: implementation, refactoring, debugging, and any bounded job. It searches
-  with its own `grep`/`find`/`bash` and writes the change itself. It also carries the
-  `playwright-cli` skill, so browser end-to-end tests run through its own `bash` instead of needing
-  a second agent. No built-in agent delegates: only `/root` orchestrates, and a `task` child is the
-  deepest level a spawn can reach. It is also the only agent that receives the project's context
+  with its own `grep`/`find`/`bash` and writes the change itself. It also inherits the
+  `playwright-cli` skill from the main session (whitelisted by name, never shipped with the package),
+  so browser end-to-end tests run through its own `bash` instead of needing a second agent. No
+  built-in agent delegates: only `/root` orchestrates, and a `task` child is the deepest level a
+  spawn can reach. It is also the only agent that receives the project's context
   files (`AGENTS.md` and friends) in its system prompt; every other agent starts without them and
   reads the rule files itself.
 - **`finder`** searches. It returns file paths with line ranges instead of essays, and is designed for

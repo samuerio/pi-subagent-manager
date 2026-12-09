@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
-import { discoverSubagentExtensions, selectSubagentExtensions } from "../src/orch/extensions.ts";
+import { discoverSubagentResources, selectSubagentExtensions } from "../src/orch/extensions.ts";
 
 const managerEntry = fileURLToPath(new URL("../src/index.ts", import.meta.url));
 
@@ -54,8 +54,8 @@ test("configured extension discovery respects trust, exclusions, packages and ma
       extensions: ["-extensions/project.ts"],
     }),
   );
-  const discover = (projectTrusted: boolean) =>
-    discoverSubagentExtensions({ cwd, agentDir, projectTrusted });
+  const discover = async (projectTrusted: boolean) =>
+    (await discoverSubagentResources({ cwd, agentDir, projectTrusted })).extensions;
   const expected = [user, configured, path.join(localPackage, "entry.ts")].sort();
   assert.deepEqual((await discover(false)).sort(), expected);
   assert.deepEqual((await discover(true)).sort(), expected, "project exclusion honored");
@@ -91,7 +91,12 @@ test("configured discovery skips missing packages rather than installing them", 
       npmCommand: [process.execPath, fakeNpm],
     }),
   );
-  assert.deepEqual(await discoverSubagentExtensions({ cwd, agentDir, projectTrusted: false }), []);
+  // Skills resolve independently of the configured packages (the resolver also
+  // includes the machine-wide ~/.agents/skills), so only extensions are asserted.
+  assert.deepEqual(
+    (await discoverSubagentResources({ cwd, agentDir, projectTrusted: false })).extensions,
+    [],
+  );
   const { access } = await import("node:fs/promises");
   await assert.rejects(access(installMarker), { code: "ENOENT" });
 });
@@ -138,8 +143,8 @@ test("auto-discovery includes standalone TS/JS and subdir entry points without c
     ["standalone.ts", "standalone.js", "ts-dir/index.ts", "js-dir/index.js"].map((file) =>
       path.join(base, file),
     );
-  const discover = (projectTrusted: boolean) =>
-    discoverSubagentExtensions({ cwd, agentDir, projectTrusted });
+  const discover = async (projectTrusted: boolean) =>
+    (await discoverSubagentResources({ cwd, agentDir, projectTrusted })).extensions;
   assert.deepEqual((await discover(false)).sort(), entries(userDir).sort());
   assert.deepEqual(
     (await discover(true)).sort(),
@@ -161,4 +166,34 @@ test("auto-discovery includes standalone TS/JS and subdir entry points without c
       ...entries(projectDir).filter((file) => file !== path.join(projectDir, "standalone.js")),
     ].sort(),
   );
+});
+
+test("skill discovery honors disabled skills and canonical dedupe", async (t) => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "pi-subagent-skills-discovery-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const agentDir = path.join(root, "custom-agent-dir");
+  const cwd = path.join(root, "workspace");
+  await mkdir(cwd, { recursive: true });
+  const skillsDir = path.join(agentDir, "skills");
+  const make = async (name: string) => {
+    const dir = path.join(skillsDir, name);
+    await mkdir(dir, { recursive: true });
+    await writeFile(
+      path.join(dir, "SKILL.md"),
+      `---\nname: ${name}\ndescription: ${name} fixture\n---\n`,
+    );
+    return realpath(path.join(dir, "SKILL.md"));
+  };
+  const alpha = await make("alpha");
+  const beta = await make("beta");
+  // The same skill reachable twice must survive as one entry.
+  await symlink(path.join(skillsDir, "alpha"), path.join(skillsDir, "alpha-alias"));
+  await writeFile(
+    path.join(agentDir, "settings.json"),
+    JSON.stringify({ skills: ["-skills/beta"] }),
+  );
+  const { skills } = await discoverSubagentResources({ cwd, agentDir, projectTrusted: false });
+  const resolved = await Promise.all(skills.map((file) => realpath(file)));
+  assert.equal(resolved.filter((file) => file === alpha).length, 1, "symlink alias collapsed");
+  assert.ok(!resolved.includes(beta), "disabled skill stays out");
 });

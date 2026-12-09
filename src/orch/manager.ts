@@ -76,12 +76,16 @@ function normalizeSavedSpec(
 ): AgentSpec {
   const name = typeof stored?.name === "string" && stored.name ? stored.name : "unknown";
   const live = fallback(name);
+  const skillSelection = stored?.inheritSkills ?? live?.inheritSkills;
   return {
     name,
     description: stored?.description ?? live?.description ?? name,
     systemPrompt: stored?.systemPrompt ?? live?.systemPrompt ?? "",
     tools: Array.isArray(stored?.tools) ? [...stored.tools] : (live?.tools ?? []),
-    skills: Array.isArray(stored?.skills) ? [...stored.skills] : (live?.skills ?? []),
+    additionalSkillPaths: Array.isArray(stored?.additionalSkillPaths)
+      ? [...stored.additionalSkillPaths]
+      : (live?.additionalSkillPaths ?? []),
+    ...(skillSelection ? { inheritSkills: skillSelection } : {}),
     role: stored?.role ?? live?.role ?? "subagents",
     ...((stored?.color ?? live?.color) ? { color: stored?.color ?? live?.color } : {}),
     ...((stored?.icon ?? live?.icon) ? { icon: stored?.icon ?? live?.icon } : {}),

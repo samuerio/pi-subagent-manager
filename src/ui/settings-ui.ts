@@ -1,6 +1,6 @@
 import type { ExtensionCommandContext, Theme } from "@earendil-works/pi-coding-agent";
 import { basename } from "node:path";
-import { discoverSubagentExtensions } from "../orch/extensions.ts";
+import { discoverSubagentResources } from "../orch/extensions.ts";
 import {
   canOpenDialog,
   dialogInput,
@@ -139,11 +139,13 @@ async function configureSubagentExtensions(
   draft: ManagerSettings,
   agentDir: string,
 ): Promise<void> {
-  const available = await discoverSubagentExtensions({
-    cwd: ctx.cwd,
-    agentDir,
-    projectTrusted: ctx.isProjectTrusted(),
-  });
+  const available = (
+    await discoverSubagentResources({
+      cwd: ctx.cwd,
+      agentDir,
+      projectTrusted: ctx.isProjectTrusted(),
+    })
+  ).extensions;
   const selected = new Set(
     draft.subagentExtensions === true ? available : draft.subagentExtensions || [],
   );

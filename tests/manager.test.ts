@@ -540,7 +540,7 @@ test("restoring a registry written by the file-based schema resumes with a usabl
   const restored = second.manager.saved()[0]!;
   assert.equal(restored.definition.name, "architect");
   assert.deepEqual(restored.definition.tools, []);
-  assert.deepEqual(restored.definition.skills, []);
+  assert.deepEqual(restored.definition.additionalSkillPaths, []);
   assert.equal(restored.definition.role, "subagents");
   assert.equal(restored.definition.systemPrompt, "Plan things.");
   // Resuming re-creates the driver from the normalized spec instead of failing on undefined.
