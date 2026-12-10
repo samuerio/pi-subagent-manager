@@ -1,5 +1,3 @@
-import * as path from "node:path";
-import { fileURLToPath } from "node:url";
 import { REVIEW_RUBRIC } from "./reviewer/rubric.ts";
 import { composeReviewerTask, reviewerSpawnParameters } from "./reviewer/target.ts";
 import {
@@ -9,7 +7,7 @@ import {
 } from "./simplifier/target.ts";
 import { SIMPLIFIER_ANGLES, SIMPLIFIER_SYSTEM_PROMPT } from "./simplifier/rubric.ts";
 import { BRANCH_RESOLVE_RECIPE } from "./targets.ts";
-import { type AgentSpec, type AgentSpecName } from "../types.ts";
+import { AGENT_SPEC_NAMES, type AgentSpec, type AgentSpecName } from "../types.ts";
 
 /**
  * Built-in agent specs. This file is the single source of truth for what a
@@ -24,10 +22,6 @@ import { type AgentSpec, type AgentSpecName } from "../types.ts";
 
 /** Tools every child may use to report progress and pause without handing back an answer. */
 const REPORT_TOOLS = ["agent_update", "agent_pause"] as const;
-
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-/** The only skill shipped with an agent; resolved once so the child gets a stable absolute path. */
-const LIBRARIAN_SKILL_DIR = path.join(__dirname, "librarian", "skills", "librarian");
 
 const TASK_SYSTEM_PROMPT = `You are pi, a powerful AI coding agent.
 
@@ -338,7 +332,8 @@ The reviewer reads the repo itself, so there is no prose channel: do not describ
  * Shared search surface for every non-worker agent. File-tool writability is
  * allowlist-enforced: `task` is the only spec that carries `edit`/`write`.
  * `bash` is in every allowlist, so command-level read-only behavior stays
- * prompt-enforced.
+ * prompt-enforced. The report verbs are ordinary entries here: they are part of every
+ * child's surface, so nothing hands them out behind the policy's back.
  */
 const READ_ONLY_TOOLS = [...REPORT_TOOLS, "read", "bash", "grep", "find", "ls"];
 export const SIMPLIFIER_DESCRIPTION = `Identifies and reports review findings: clarity, consistency, redundancy, maintainability, and broken or stale rules in AGENTS.md or REVIEW_GUIDELINES.md.
@@ -366,28 +361,23 @@ export const AGENT_SPECS: readonly AgentSpec[] = [
     role: "subagents",
     color: "mdCode",
     icon: "\u{f121}",
-    // web_search/web_fetch are bridged from the root session: `task` never loads
-    // pi-web-search itself, so execution stays in the main session.
-    tools: [
-      ...REPORT_TOOLS,
-      "read",
-      "write",
-      "edit",
-      "bash",
-      "grep",
-      "find",
-      "ls",
-      "web_search",
-      "web_fetch",
-    ],
+    // No `tools` key: the worker inherits whatever the main session exposes, so a
+    // newly installed extension or activated MCP server reaches it without editing
+    // this table. Everything the orchestrator owns is subtracted again: spawn verbs
+    // are bound to the caller's path, and a worker that could delegate would no
+    // longer be the deepest level of its own subtree.
+    //
+    // The list is the SHIPPED roster: `AGENT_SPEC_NAMES` is a constant, so an
+    // embedder that installs its own table through `setAgentSpecs` must add those
+    // spawn verbs to this subtraction itself.
+    disallowedTools: [...orchestratorTools(AGENT_SPEC_NAMES.map(spawnToolName))],
     // Browser automation is inherited by name from the main session instead of being
     // shipped with the package, so one installed copy serves both.
-    additionalSkillPaths: [],
-    inheritSkills: ["playwright-cli"],
+    skills: ["playwright-cli"],
     // The only spec that writes code, so the project's own AGENTS.md files are
     // worth loading before the child reads anything. Every other agent reads
     // them itself, at the point where it acts on them.
-    inheritContextFiles: true,
+    contextFiles: true,
   },
   {
     name: "finder",
@@ -397,7 +387,6 @@ export const AGENT_SPECS: readonly AgentSpec[] = [
     color: "syntaxVariable",
     icon: "\u{f002}",
     tools: [...READ_ONLY_TOOLS],
-    additionalSkillPaths: [],
   },
   {
     name: "oracle",
@@ -407,7 +396,6 @@ export const AGENT_SPECS: readonly AgentSpec[] = [
     color: "mdLink",
     icon: "\u{f0821}",
     tools: [...READ_ONLY_TOOLS],
-    additionalSkillPaths: [],
   },
   {
     name: "librarian",
@@ -417,7 +405,9 @@ export const AGENT_SPECS: readonly AgentSpec[] = [
     color: "thinkingXhigh",
     icon: "\u{f040}",
     tools: [...READ_ONLY_TOOLS],
-    additionalSkillPaths: [LIBRARIAN_SKILL_DIR],
+    // The checkout cache is a general capability, so it lives beside the other main
+    // session skills instead of shipping with this package.
+    skills: ["librarian"],
   },
   {
     name: "simplifier",
@@ -432,7 +422,6 @@ export const AGENT_SPECS: readonly AgentSpec[] = [
     color: "syntaxKeyword",
     icon: "\u{f0d0}",
     tools: [...READ_ONLY_TOOLS],
-    additionalSkillPaths: [],
   },
   {
     name: "reviewer",
@@ -446,7 +435,6 @@ export const AGENT_SPECS: readonly AgentSpec[] = [
     color: "toolDiffAdded",
     icon: "\u{f00c}",
     tools: [...READ_ONLY_TOOLS],
-    additionalSkillPaths: [],
   },
 ];
 
@@ -487,8 +475,9 @@ export function spawnToolNames(): string[] {
 }
 
 /** A child receives the spawn protocol only when it can both launch children
- * and wait on them. `has` is the caller's membership test: the manager asks
- * about the spec's tool list, the driver about the executable set. */
+ * and wait on them. `has` is the caller's membership test: `policySpawnsChildren`
+ * asks about the spec's policy for the fork tail, the driver about the executable
+ * set for the system prompt. */
 export function canSpawnAndWait(has: (name: string) => boolean): boolean {
   return spawnToolNames().some((name) => has(name)) && has("agent_wait");
 }
@@ -499,32 +488,169 @@ export function spawnToolName(name: string): string {
 }
 
 /**
- * The tool surface a caller may assume for the child, generated from the
- * allowlist so prose can never drift from it. Working tools come first: the
- * caller decides on work tools and already owns the agent_* orchestration
- * plumbing itself.
+ * Every verb the orchestrator owns: the spawn verbs plus the thread-management
+ * calls a caller uses on its own children. A spec that must not delegate lists
+ * these in `disallowedTools`.
+ *
+ * `spawnVerbs` defaults to the live roster; the built-in `task` entry passes the
+ * shipped names instead, because a spec constant cannot depend on whatever
+ * `setAgentSpecs` installs later.
+ */
+export function orchestratorTools(spawnVerbs: readonly string[] = spawnToolNames()): string[] {
+  return [...spawnVerbs, "agent_wait", "agent_status", "agent_output", "agent_steer", "agent_stop"];
+}
+
+/**
+ * The host-free half of a tool policy: what the spec asks for, before anything
+ * knows which tools this process has.
+ *
+ * `listed` is the whitelist, and `true` is the whitelist that contains everything
+ * (an absent `tools` normalizes to an empty one, "allow nothing"). `disallowed`
+ * describes the SAME set from the other side, so the two are mutually exclusive by
+ * intent: writing a blacklist retires the whitelist entirely (see `toolSelection`).
+ */
+export interface SpecToolPolicy {
+  listed: true | readonly string[];
+  disallowed: readonly string[];
+}
+
+export function specToolPolicy(spec: Pick<AgentSpec, "tools" | "disallowedTools">): SpecToolPolicy {
+  return {
+    listed: spec.tools === true ? true : [...(spec.tools ?? [])],
+    disallowed: spec.disallowedTools ?? [],
+  };
+}
+
+/** Whether a policy describes the main session's set by inclusion or by exclusion. */
+export type ToolSelection = "whitelist" | "blacklist";
+
+export function toolSelection(policy: SpecToolPolicy): ToolSelection {
+  return policy.disallowed.length > 0 ? "blacklist" : "whitelist";
+}
+
+/**
+ * Whether the policy lets this child run `name`. The one place the
+ * inclusion/exclusion rule lives: a non-empty blacklist decides alone, and
+ * otherwise `tools: true` admits everything while a list admits its members.
+ */
+export function policyAllows(policy: SpecToolPolicy, name: string): boolean {
+  if (toolSelection(policy) === "blacklist") return !policy.disallowed.includes(name);
+  return policy.listed === true || policy.listed.includes(name);
+}
+
+/**
+ * The host-dependent half: resolve a policy into the child's executable set.
+ *
+ * `pool` is the main session's set (its currently exposed names plus this child's
+ * own locals): the only thing `tools` and `disallowedTools` can filter. `available`
+ * holds the names this child could actually run, so a name the root activated
+ * without a definition never reaches a declaration.
+ *
+ * Order is declaration order: the pool's own order, or `tools`' order under a
+ * whitelist.
+ */
+export function resolveAgentTools(
+  policy: SpecToolPolicy,
+  sets: { pool: readonly string[]; available: readonly string[] },
+): string[] {
+  const available = new Set(sets.available);
+  // Insertion order is the returned order, and a Set drops the duplicates a pool or
+  // a spec list can carry.
+  const resolved = new Set<string>();
+  const pool = new Set(sets.pool);
+  if (toolSelection(policy) === "whitelist" && policy.listed !== true) {
+    // Spec order, restricted to what the main session actually exposes.
+    for (const name of policy.listed) if (pool.has(name) && available.has(name)) resolved.add(name);
+  } else {
+    // Either the whitelist contains everything, or a blacklist starts from the whole
+    // set. An active-but-hidden root name has no definition to declare, so
+    // availability still decides even though the pool is the base.
+    for (const name of sets.pool)
+      if (available.has(name) && policyAllows(policy, name)) resolved.add(name);
+  }
+  return [...resolved];
+}
+
+/**
+ * The executable names a policy can name without asking the host, for surfaces
+ * built before a driver exists (the fork tail). Undefined means "not enumerable":
+ * the main session's set is not knowable from a spec constant.
+ */
+export function policyToolList(policy: SpecToolPolicy): string[] | undefined {
+  if (toolSelection(policy) !== "whitelist") return undefined;
+  if (policy.listed === true) return undefined;
+  return [...new Set(policy.listed)];
+}
+
+/**
+ * Whether the spawn naming protocol belongs in a child's prompt, decided from the
+ * spec alone. Launching children is useless without `agent_wait`, so both halves
+ * have to survive the policy.
+ */
+export function policySpawnsChildren(policy: SpecToolPolicy): boolean {
+  return canSpawnAndWait((name) => policyAllows(policy, name));
+}
+
+/**
+ * The tool surface a caller may assume for the child, generated from the policy so
+ * prose can never drift from it. Working tools come first: the caller decides on
+ * work tools and already owns the agent_* orchestration plumbing itself.
+ *
+ * Only an enumerable whitelist names its tools. `tools: true` and a blacklist both
+ * start from the main session's set, so they state that instead ("minus" names what
+ * a blacklist takes away) and defer delegation to the policy, which can still answer
+ * it without a list.
  *
  * The skill note states the spec contract, not the host's current state: a
  * whitelisted name the host happens to lack still reads as inherited here, and
  * the spawn reports that gap as a diagnostic.
  */
-export function toolSurface(spec: Pick<AgentSpec, "name" | "tools" | "inheritSkills">): string {
-  const working = spec.tools.filter((name) => !name.startsWith("agent_"));
-  const plumbing = spec.tools.filter((name) => name.startsWith("agent_"));
+export function toolSurface(
+  spec: Pick<AgentSpec, "name" | "tools" | "disallowedTools" | "skills">,
+): string {
+  const policy = specToolPolicy(spec);
+  const selection = toolSelection(policy);
+  // Only a bare list can be enumerated: `true` and a blacklist both start from a set
+  // only the host knows.
+  const allowlist = selection === "whitelist" && policy.listed !== true ? policy.listed : undefined;
+  const names = allowlist ?? [];
+  const working = names.filter((name) => !name.startsWith("agent_"));
+  const plumbing = names.filter((name) => name.startsWith("agent_"));
   const listed = [...working, ...plumbing].join(", ");
-  const skills = spec.inheritSkills;
+  let opening: string;
+  if (selection === "blacklist") {
+    opening = `${spec.name} inherits the main session's tools, minus: ${policy.disallowed.join(", ")}.`;
+  } else if (allowlist === undefined) {
+    opening = `${spec.name} has access to all of the main session's tools.`;
+  } else if (listed) {
+    opening = `${spec.name} has access to the following tools: ${listed}.`;
+  } else {
+    opening = `${spec.name} has access to no tools.`;
+  }
+  let delegation = "";
+  if (allowlist === undefined) {
+    delegation = policySpawnsChildren(policy)
+      ? " Delegation follows the main session's spawn tools."
+      : " It cannot spawn subagents.";
+  }
+  const skills = spec.skills;
   let skillNote = "";
   if (skills === true) {
     skillNote = " It also loads every skill discovered for the main session.";
   } else if (Array.isArray(skills) && skills.length > 0) {
-    const names = skills.map((name) => `\`${name}\``).join(", ");
-    skillNote = ` It also loads the main session's ${skills.length === 1 ? "skill" : "skills"} ${names}.`;
+    const skillNames = skills.map((name) => `\`${name}\``).join(", ");
+    skillNote = ` It also loads the main session's ${skills.length === 1 ? "skill" : "skills"} ${skillNames}.`;
   }
-  // Read-only specs still carry bash, so a bare list would not make the
-  // boundary obvious; state it.
-  const writes = spec.tools.some((name) => name === "edit" || name === "write");
+  // Read-only specs still carry bash, so a bare list would not make the boundary
+  // obvious; state it. Only an enumerable whitelist can promise this: the other
+  // modes receive whatever write tools the host has.
+  const writes = working.some((name) => name === "edit" || name === "write");
   // A usage norm for the caller, not an allowlist guarantee: these specs
   // carry bash, and read-only behavior is prompt-enforced.
-  const readOnlyNote = writes ? "" : " It is read-only: it does not modify files.";
-  return `${spec.name} has access to the following tools: ${listed}.${skillNote}${readOnlyNote}`;
+  // An empty allowlist cannot modify anything either, but "no tools" already said so.
+  const readOnlyNote =
+    allowlist === undefined || writes || allowlist.length === 0
+      ? ""
+      : " It is read-only: it does not modify files.";
+  return `${opening}${delegation}${skillNote}${readOnlyNote}`;
 }

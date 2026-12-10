@@ -29,7 +29,7 @@ const answer = (text = "done"): AssistantMessage => ({
 const worker = testSpec("worker", {
   description: "Skill inheritance worker",
   tools: ["read"],
-  inheritSkills: ["probe-skill", "absent-skill"],
+  skills: ["probe-skill", "absent-skill"],
 });
 
 const diagnosticsFor = (view: ThreadView) => (view.diagnostics ?? []).map((entry) => entry.message);
@@ -72,7 +72,7 @@ test("fresh roots load inherited skills, forks skip them, both report the outcom
       assert.match(inheriting.system, /<available_skills>/);
       assert.match(inheriting.system, /probe-skill/);
       assert.deepEqual(diagnosticsFor(fresh), [
-        'inheritSkills: skill "absent-skill" not found in the main session',
+        'skills: "absent-skill" is not provided by the main session',
       ]);
 
       // A relative path forks the parent, whose system bytes carry no skill section.
@@ -89,8 +89,34 @@ test("fresh roots load inherited skills, forks skip them, both report the outcom
       assert.doesNotMatch(replay.system, /probe-skill/);
       assert.doesNotMatch(replay.system, /<available_skills>/);
       assert.deepEqual(diagnosticsFor(forked), [
-        "inheritSkills is ignored on fork threads (a fork replays the parent's system prompt, which carries no skill section)",
+        "skills is ignored on fork threads (a fork replays the parent's system prompt, which carries no skill section)",
       ]);
+    },
+  );
+});
+
+test("a missing whitelisted skill is a warning, not an info note", async () => {
+  await withOfflineHarness(
+    {
+      specs: [worker],
+      onRequest() {
+        return answer();
+      },
+    },
+    async ({ cwd, open, tool }) => {
+      const session = await open(SessionManager.create(cwd));
+      const view = await tool<ThreadView>(session, "worker_spawn", {
+        description: "Missing skill probe",
+        path: "/missing",
+        task: "Do nothing",
+        wait: true,
+      });
+      await tool(session, "agent_wait", { path: "/missing" });
+      const entries = view.diagnostics ?? [];
+      const missing = entries.filter((entry) => entry.message.includes('"absent-skill"'));
+      assert.equal(missing.length, 1);
+      // The child loses a capability the spec asked for; that cannot read like a nicety.
+      assert.equal(missing[0]!.level, "warning");
     },
   );
 });

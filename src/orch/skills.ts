@@ -5,8 +5,6 @@ export interface InheritedSkills {
   paths: string[];
   /** Whitelisted names the main session's discovery does not provide. */
   missing: string[];
-  /** Whitelisted names the spec already ships itself, so inheritance is a no-op. */
-  shadowed: string[];
   /**
    * Validation failures from the inherited load pass, as `message (path)`. Pi drops a
    * skill whose SKILL.md cannot be read or lacks a description, so without these a
@@ -18,12 +16,11 @@ export interface InheritedSkills {
 export const EMPTY_INHERITED_SKILLS: InheritedSkills = {
   paths: [],
   missing: [],
-  shadowed: [],
   warnings: [],
 };
 
 /**
- * Resolve `AgentSpec.inheritSkills` against the main session's discovered skill paths.
+ * Resolve `AgentSpec.skills` against the main session's discovered skill paths.
  *
  * `discovered` holds files and directories from the resolver, so a name whitelist has to
  * load them before it can match: Pi identifies skills by their frontmatter `name`, never by
@@ -34,8 +31,6 @@ export const EMPTY_INHERITED_SKILLS: InheritedSkills = {
 export function pickInheritedSkills(options: {
   selection: boolean | readonly string[] | undefined;
   discovered: readonly string[];
-  /** The spec's own paths; used only to detect names it already provides. */
-  additionalSkillPaths?: readonly string[];
   cwd: string;
   agentDir: string;
 }): InheritedSkills {
@@ -43,7 +38,6 @@ export function pickInheritedSkills(options: {
   if (selection === true) return { ...EMPTY_INHERITED_SKILLS, paths: [...options.discovered] };
   if (!Array.isArray(selection) || selection.length === 0) return EMPTY_INHERITED_SKILLS;
 
-  // Pi's own name precedence applies inside one call: first occurrence wins.
   const load = (
     skillPaths: readonly string[],
   ): { files: Map<string, string>; warnings: string[] } => {
@@ -62,25 +56,18 @@ export function pickInheritedSkills(options: {
     };
   };
 
-  const own = load(options.additionalSkillPaths ?? []).files;
   const inherited = load(options.discovered);
   const paths: string[] = [];
   const missing: string[] = [];
-  const shadowed: string[] = [];
   for (const name of new Set(selection)) {
     const file = inherited.files.get(name);
     if (file === undefined) {
-      // A spec-provided copy still satisfies the child when discovery lacks the name.
-      if (!own.has(name)) missing.push(name);
-      continue;
-    }
-    if (own.has(name)) {
-      shadowed.push(name);
+      missing.push(name);
       continue;
     }
     paths.push(file);
   }
   // Warnings only matter when a name is actually missing; a broken unrelated skill must
   // not turn every spawn into a stream of diagnostics.
-  return { paths, missing, shadowed, warnings: missing.length > 0 ? inherited.warnings : [] };
+  return { paths, missing, warnings: missing.length > 0 ? inherited.warnings : [] };
 }

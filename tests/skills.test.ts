@@ -59,7 +59,6 @@ test("pickInheritedSkills matches by frontmatter name and returns the skill file
   });
   assert.deepEqual(picked.paths, [path.join(alpha, "SKILL.md")]);
   assert.deepEqual(picked.missing, []);
-  assert.deepEqual(picked.shadowed, []);
 });
 
 test("pickInheritedSkills reports names the main session does not provide", async (t) => {
@@ -75,34 +74,19 @@ test("pickInheritedSkills reports names the main session does not provide", asyn
   assert.deepEqual(picked.missing, ["missing-one"]);
 });
 
-test("pickInheritedSkills reports a name the spec already ships, and drops the copy", async (t) => {
+test("pickInheritedSkills keeps the first occurrence when discovery repeats a name", async (t) => {
   const root = await scratch(t);
-  const own = await skill(root, "bundled", "alpha");
-  const inherited = await skill(root, "installed", "alpha");
+  const first = await skill(root, "one", "alpha");
+  const second = await skill(root, "two", "alpha");
   const picked = pickInheritedSkills({
     selection: ["alpha"],
-    discovered: [inherited],
-    additionalSkillPaths: [own],
+    discovered: [first, second],
     cwd: root,
     agentDir: path.join(root, "agent"),
   });
-  assert.deepEqual(picked.paths, []);
-  assert.deepEqual(picked.shadowed, ["alpha"]);
+  // Pi resolves a duplicate name by first occurrence, and so does the whitelist.
+  assert.deepEqual(picked.paths, [path.join(first, "SKILL.md")]);
   assert.deepEqual(picked.missing, []);
-});
-
-test("pickInheritedSkills does not report a spec-provided name as missing", async (t) => {
-  const root = await scratch(t);
-  const own = await skill(root, "bundled", "alpha");
-  const picked = pickInheritedSkills({
-    selection: ["alpha"],
-    discovered: [],
-    additionalSkillPaths: [own],
-    cwd: root,
-    agentDir: path.join(root, "agent"),
-  });
-  // The child still has the skill through the spec's own path; nothing to inherit.
-  assert.deepEqual(picked, EMPTY_INHERITED_SKILLS);
 });
 
 test("pickInheritedSkills surfaces load warnings only when a name is missing", async (t) => {

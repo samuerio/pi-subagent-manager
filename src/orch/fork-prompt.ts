@@ -6,10 +6,13 @@ export interface ForkTailInput {
   /** The lexical parent's path. Forks always have one. */
   parentPath: string;
   spec: AgentSpec;
-  /** The spec's tool list; the driver-side gate narrows execution to the
-   * intersection of this with what the parent actually declared. */
-  allowedTools: string[];
-  /** spec.tools includes spawn verbs AND agent_wait is executable. */
+  /**
+   * The names the policy can execute without asking the host, in declaration order.
+   * Undefined when the spec inherits the main session's tool set, which a spec
+   * constant cannot enumerate; the driver-side gate stays authoritative either way.
+   */
+  allowedTools: string[] | undefined;
+  /** The policy keeps spawn verbs AND agent_wait, so the protocol is usable. */
   hasSpawnProtocol: boolean;
   /** The task text passed to the spawn tool. */
   task: string;
@@ -52,8 +55,10 @@ export function buildForkTail(input: ForkTailInput): string {
     `You are now a newly spawned child agent. Your thread path is ${input.path}, ` +
     `type ${input.spec.name}; your lexical parent is ${input.parentPath}. ` +
     `The preceding conversation is inherited parent context; inherited tool calls are historical records. ` +
-    `Declared tools mirror the parent for cache compatibility; only the following are executable: ` +
-    `${input.allowedTools.join(", ")}.`;
+    `Declared tools mirror the parent for cache compatibility; ` +
+    (input.allowedTools === undefined
+      ? `this agent inherits the main session's tool set, narrowed by its own tool policy.`
+      : `only the following are executable: ${input.allowedTools.join(", ") || "none"}.`);
 
   const blocks = [declaration, input.spec.systemPrompt, HANDBACK_PROTOCOL];
   if (input.hasSpawnProtocol) blocks.push(...SPAWN_PROTOCOL);

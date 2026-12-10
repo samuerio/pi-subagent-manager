@@ -15,7 +15,6 @@ const SPEC: AgentSpec = {
 
 Do the work yourself.`,
   tools: ["read", "bash", "find", "agent_update", "agent_pause"],
-  additionalSkillPaths: [],
   role: "subagents",
 };
 
@@ -126,4 +125,37 @@ test("blocks are ordered declaration, systemPrompt, handback, spawn, task", () =
     ...SPAWN_PROTOCOL,
     `Task from your lexical parent (/root/a):\n${TASK}`,
   ]);
+});
+
+test("an inheriting spec states the tool set instead of enumerating it", () => {
+  const tail = buildForkTail(
+    input({
+      allowedTools: undefined,
+      hasSpawnProtocol: false,
+    }),
+  );
+  // The tail is built before any driver exists, so the main session's set is not
+  // knowable here: it states the inheritance and leaves the gate authoritative.
+  assert.ok(
+    tail.includes(
+      "Declared tools mirror the parent for cache compatibility; this agent inherits the main session's tool set, narrowed by its own tool policy.",
+    ),
+  );
+  assert.equal(tail.includes("only the following are executable"), false);
+  assert.equal(tail.includes(SPAWN), false);
+});
+
+test("an empty executable list reads as none rather than an empty gap", () => {
+  const tail = buildForkTail(input({ allowedTools: [], hasSpawnProtocol: false }));
+  assert.ok(tail.includes("only the following are executable: none."));
+});
+
+test("allowing spawn verbs while dropping agent_wait keeps the protocol out", () => {
+  // hasSpawnProtocol is decided by the caller (policySpawnsChildren), which refuses a
+  // half protocol: spawn without wait would put an unusable instruction in the prompt.
+  const tail = buildForkTail(input({ hasSpawnProtocol: false }));
+  assert.equal(tail.includes(SPAWN_PROTOCOL[1]), false);
+  assert.equal(tail.includes("before calling agent_wait"), false);
+  const withProtocol = buildForkTail(input({ hasSpawnProtocol: true }));
+  assert.equal(withProtocol.includes(SPAWN_PROTOCOL[1]), true);
 });

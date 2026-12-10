@@ -4,6 +4,8 @@ import {
   AGENT_SPECS,
   getAgentSpec,
   listAgentSpecs,
+  policyToolList,
+  specToolPolicy,
   spawnToolName,
   spawnToolNames,
 } from "../src/agents/specs.ts";
@@ -26,7 +28,6 @@ test("the simplifier sits second to last, before the reviewer", () => {
 
 test("the simplifier reuses the worker role and its own display tokens", () => {
   assert.equal(simplifier.role, "subagents");
-  assert.deepEqual(simplifier.additionalSkillPaths, []);
   assert.ok(AGENT_COLORS.includes(simplifier.color as (typeof AGENT_COLORS)[number]));
   assert.match(simplifier.icon ?? "", /^\p{Co}$/u);
   for (const spec of AGENT_SPECS) {
@@ -37,13 +38,14 @@ test("the simplifier reuses the worker role and its own display tokens", () => {
 });
 
 test("the simplifier is read-only and never delegates", () => {
+  const tools = policyToolList(specToolPolicy(simplifier)) ?? [];
   for (const tool of ["read", "bash", "grep", "find", "ls", "agent_update", "agent_pause"])
-    assert.ok(simplifier.tools.includes(tool), tool);
-  for (const tool of ["write", "edit"]) assert.equal(simplifier.tools.includes(tool), false, tool);
+    assert.ok(tools.includes(tool), tool);
+  for (const tool of ["write", "edit"]) assert.equal(tools.includes(tool), false, tool);
   for (const tool of ["agent_wait", "agent_steer", "agent_status", "agent_output", "agent_stop"])
-    assert.equal(simplifier.tools.includes(tool), false, tool);
+    assert.equal(tools.includes(tool), false, tool);
   for (const spec of AGENT_SPECS)
-    assert.equal(simplifier.tools.includes(spawnToolName(spec.name)), false, spec.name);
+    assert.equal(tools.includes(spawnToolName(spec.name)), false, spec.name);
 });
 
 test("simplifier_spawn swaps task for typed target params", () => {

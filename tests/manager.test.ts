@@ -540,7 +540,6 @@ test("restoring a registry written by the file-based schema resumes with a usabl
   const restored = second.manager.saved()[0]!;
   assert.equal(restored.definition.name, "architect");
   assert.deepEqual(restored.definition.tools, []);
-  assert.deepEqual(restored.definition.additionalSkillPaths, []);
   assert.equal(restored.definition.role, "subagents");
   assert.equal(restored.definition.systemPrompt, "Plan things.");
   // Resuming re-creates the driver from the normalized spec instead of failing on undefined.
@@ -552,8 +551,8 @@ test("restoring a registry written by the file-based schema resumes with a usabl
   await second.manager.shutdown();
 });
 
-test("restore keeps a spec's inheritContextFiles so the resumed driver inherits rule files", async () => {
-  const inheriting = testSpec("worker", { inheritContextFiles: true });
+test("restore keeps a spec's contextFiles so the resumed driver still loads rule files", async () => {
+  const inheriting = testSpec("worker", { contextFiles: true });
   const first = fixture({ getType: () => inheriting });
   await first.manager.spawn("/root", {
     path: "worker",
@@ -564,18 +563,45 @@ test("restore keeps a spec's inheritContextFiles so the resumed driver inherits 
   await tick();
   const saved = first.manager.saved();
   // The stored side is complete: saved() clones the definition verbatim.
-  assert.equal(saved[0]!.definition.inheritContextFiles, true);
+  assert.equal(saved[0]!.definition.contextFiles, true);
   await first.manager.shutdown();
 
   const second = fixture({ getType: () => inheriting });
   second.manager.restore(saved);
   const restored = second.manager.saved()[0]!;
-  assert.equal(restored.definition.inheritContextFiles, true);
+  assert.equal(restored.definition.contextFiles, true);
   await second.manager.steer("/root", "worker", "resume");
   await tick();
   // ensureDriver hands the normalized definition to the driver; a dropped
   // field would resume with noContextFiles: true instead.
-  assert.equal(second.drivers.get("/root/worker")!.options.type.inheritContextFiles, true);
+  assert.equal(second.drivers.get("/root/worker")!.options.type.contextFiles, true);
+  second.drivers.get("/root/worker")!.finish();
+  await second.manager.wait("/root", "worker");
+  await second.manager.shutdown();
+});
+
+test("restore keeps a spec's skills whitelist so the resumed driver can inherit them", async () => {
+  const inheriting = testSpec("worker", { skills: ["probe-skill"] });
+  const first = fixture({ getType: () => inheriting });
+  await first.manager.spawn("/root", {
+    path: "worker",
+    type: "worker",
+    task: "work",
+    wait: false,
+  });
+  await tick();
+  const saved = first.manager.saved();
+  assert.deepEqual(saved[0]!.definition.skills, ["probe-skill"]);
+  await first.manager.shutdown();
+
+  const second = fixture({ getType: () => inheriting });
+  second.manager.restore(saved);
+  assert.deepEqual(second.manager.saved()[0]!.definition.skills, ["probe-skill"]);
+  await second.manager.steer("/root", "worker", "resume");
+  await tick();
+  // The registry is JSON, so a normalization that dropped the key would resume
+  // with no skills at all.
+  assert.deepEqual(second.drivers.get("/root/worker")!.options.type.skills, ["probe-skill"]);
   second.drivers.get("/root/worker")!.finish();
   await second.manager.wait("/root", "worker");
   await second.manager.shutdown();
@@ -676,6 +702,49 @@ test("retained thread resumes its saved definition even after the type is remove
   driver.finish();
   assert.equal((await second.manager.wait("/root", "worker")).state, "completed");
   await second.manager.shutdown();
+});
+
+test("a saved definition keeps `tools: true` distinct from an empty allowlist", async () => {
+  const whole = testSpec("worker", { description: "Whole-set worker", tools: true });
+  const first = fixture({ getType: () => whole });
+  await first.manager.spawn("/root", {
+    path: "worker",
+    type: "worker",
+    task: "work",
+    wait: false,
+  });
+  await tick();
+  const snapshot = first.manager.saved();
+  await first.manager.shutdown();
+  // The registry serializer is JSON, and `true` survives it as itself: the whole-set
+  // whitelist must not come back as "no tools".
+  const serialized = JSON.parse(JSON.stringify(snapshot)) as typeof snapshot;
+  assert.equal(serialized[0]!.definition.tools, true);
+
+  const live = fixture({ getType: () => whole });
+  live.manager.restore(serialized);
+  assert.equal(live.manager.saved()[0]!.definition.tools, true);
+  await live.manager.shutdown();
+
+  // A record that never carried the field allows nothing. No live spec is consulted,
+  // so the fail-closed outcome does not depend on the roster still existing.
+  const { tools: _dropped, ...withoutTools } = serialized[0]!.definition;
+  const orphaned = fixture({
+    getType: () => {
+      throw new Error("worker was removed");
+    },
+  });
+  orphaned.manager.restore([{ ...serialized[0]!, definition: withoutTools }]);
+  assert.deepEqual(orphaned.manager.saved()[0]!.definition.tools, []);
+  await orphaned.manager.shutdown();
+
+  // An explicitly empty allowlist survives as itself.
+  const explicit = fixture({ getType: () => whole });
+  explicit.manager.restore([
+    { ...serialized[0]!, definition: { ...serialized[0]!.definition, tools: [] } },
+  ]);
+  assert.deepEqual(explicit.manager.saved()[0]!.definition.tools, []);
+  await explicit.manager.shutdown();
 });
 
 test("startup failure returns a failed thread and does not reject spawn", async () => {

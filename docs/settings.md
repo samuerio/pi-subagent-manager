@@ -204,25 +204,68 @@ disables subagent tree navigation, and renames this command to `/mode:1`/`/mode:
 - Switching modes affects newly started and resumed agents. An already-running agent keeps the model
   it started with, and steering never re-routes it.
 
-## Tool allowlists (`tools` in the spec)
+## Tool policy (`tools` and `disallowedTools` in the spec)
 
-Every agent spec carries a complete tool allowlist; there is no block list and no filtering mode.
+Two fields describe what a child may run, and both describe the same thing: the main session's tool
+set. There is no third bucket, so every decision the child's surface makes is one of these two.
+`src/agents/specs.ts` exports the resolver (`specToolPolicy`, `toolSelection`, `resolveAgentTools`)
+so the prose cannot drift from the policy.
 
-- A tool that is not listed is never declared to the child model and is rejected if called.
-- A listed name that the running Pi build (or the main session) does not provide is ignored, so a spec
-  can name a tool that is unavailable in one environment.
-- An explicitly listed inherited tool (MCP, extension) becomes active in the child. Bridge behavior,
-  main-session permission hooks and model-only failures work as before.
-- Manager tools (`agent_wait`, `agent_steer`, `agent_status`, `agent_output`, `agent_update`,
-  `agent_pause`, `agent_stop`) and the spawn verbs are ordinary allowlist entries. No built-in spec
-  lists a spawn verb, so no built-in agent can delegate: only `/root` spawns. Nesting is reached by
-  naming a path whose parent thread already exists.
-- Skills are an explicit per-spec list: discovery is off, so only the spec's `additionalSkillPaths`
-  load, plus whatever `inheritSkills` selects. `inheritSkills: true` inherits every skill discovered
-  for the main session; `inheritSkills: ["name", ...]` picks skills by their SKILL.md frontmatter
-  name. Inheritance is filesystem/configuration discovery, not an exact copy of the main session:
-  CLI-only skill flags and the main session's own additional paths are not inherited. Forks ignore
-  the setting (their system prompt is the parent's captured bytes) and say so with a diagnostic.
+They are mutually exclusive in intent: **when a spec writes both, the blacklist takes over and
+`tools` is ignored**, and the spawn reports that with an info diagnostic. An absent or empty `tools`
+was never describing anything, so it does not trigger one. An empty `disallowedTools: []` is not a
+blacklist either: it excludes nothing, settles no direction, and is exactly equivalent to omitting
+the field, so it triggers nothing.
+
+- `tools` describes the set by inclusion. **`true` allows the whole set**: the child gets the tools
+  the main session currently exposes, plus this build's builtins whatever the root's mode hides. A
+  list keeps only those names that the main session actually exposes, in the spec's order; naming a
+  tool the main session never activated inherits nothing. **An absent `tools` allows nothing**, and
+  so does `[]`: the two are the same policy, so a saved definition can round-trip through JSON
+  without a dropped key silently changing what the agent may run.
+- `disallowedTools` describes the same set by exclusion: the child gets the whole set minus these
+  names. It is what a spec uses when it wants "everything except these" instead of an exhaustive
+  list, and it needs no `tools` companion because a non-empty blacklist is what settles the
+  direction. The empty array is not a blacklist: `{ disallowedTools: [] }` on its own allows
+  nothing, the same fail-closed answer an absent `tools` gives, rather than quietly opening the
+  whole set to a list that a computation happened to leave empty.
+- Declaration order: the main session's host order, or the spec's order under a whitelist.
+- Three sets exist and only two of them are layered: the **declaration** a model sees and the
+  **registry** the session accepts are the same list, so a name the model cannot see cannot be
+  reached through `codemode`/`tool_search` either. Only **execution** narrows further, through the
+  `tool_call` gate. On a fresh root the three coincide; on a fork execution is a subset of the
+  declared-and-registered set, and the difference is exactly what `tools`/`disallowedTools` removed.
+- The report verbs (`agent_update`, `agent_pause`) are ordinary pool members, because every child's
+  locals carry them: a blacklist spec keeps them for free, a whitelist spec has to list them like any
+  other tool. Nothing is appended behind the policy's back.
+- Inheritance covers the main session's _active_ tools: a deferred MCP tool the root never activated
+  is absent in the child, and a tool that is active arrives through the same bridge, with the same
+  permission hooks and model-only failures as before.
+- Only `task` starts from the whole set. The read-only agents keep explicit allowlists, because their read-only
+  behavior is a product decision that must not drift with whatever the host has installed. `task`
+  writes `disallowedTools` instead, subtracting the orchestration verbs (spawn verbs plus
+  `agent_wait`, `agent_steer`, `agent_status`, `agent_output`, `agent_stop`) so it cannot delegate.
+- On a fork the first two fields narrow **execution only**: the child's tool block mirrors the
+  parent's captured bytes for the prompt cache, so a subtracted name can still be declared and is
+  refused when called. Fresh roots never register a subtracted name at all.
+- Restoring a saved definition fails closed by construction: a record with no `tools` key allows
+  nothing, whether or not the same agent still exists in the roster. `tools: true` survives the JSON
+  registry as itself, so the whole-set policy round-trips too.
+- Skills are inherited by name and nothing else: discovery is off, so `skills` is the child's whole
+  skill surface. `skills: true` loads every skill discovered for the main session;
+  `skills: ["name", ...]` picks skills by their SKILL.md frontmatter name. Both fields read the same
+  way: absent means "none", `true` means "whatever the main session has". The extension ships
+  no skill assets of its own — `task`'s `playwright-cli` and `librarian`'s `librarian` both live in the
+  main session's skill directories, so one installed copy serves every child. Inheritance is
+  filesystem/configuration discovery, not an exact copy of the main session: CLI-only skill flags and
+  the main session's own additional paths are not inherited. A whitelisted name the host does not
+  provide is reported as a `warning` on the thread, because that is a configuration error, not a
+  missing nicety. Forks ignore the setting (their system prompt is the parent's captured bytes) and
+  say so with a diagnostic.
+- `contextFiles: true` makes a fresh root load the project's `AGENTS.md` files into its system prompt.
+  It is not the parent's copy: the child's own loader resolves them from the project directory, so a
+  main session started with `-nc` still leaves an opted-in child holding the rules files. Off by
+  default, and only `task` turns it on. Forks ignore it the same way skills are ignored.
 
 ## Max Levels (`maxLevels`)
 

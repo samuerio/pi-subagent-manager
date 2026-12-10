@@ -81,35 +81,56 @@ export interface AgentSpec {
   /** Tool description shown to the parent model. */
   description: string;
   systemPrompt: string;
-  /** Complete tool allowlist for the child process; names outside it are blocked. */
-  tools: string[];
   /**
-   * Extra skill files or directories loaded explicitly for this child. Auto-discovery
-   * stays off, so this list plus `inheritSkills` is the child's whole skill surface.
+   * The allowed tool set, described by inclusion: `true` allows everything the main
+   * session exposes (this build's builtins are always part of that pool, whatever the
+   * root's mode hides), a list allows only those names in this order, and an absent
+   * or empty value allows nothing.
+   *
+   * Ignored entirely when `disallowedTools` is non-empty: a blacklist starts from the
+   * whole set, so there is no whitelist left for it to describe. Writing both is a
+   * contradiction resolved in favour of the blacklist, and the spawn says so. An
+   * explicitly empty `disallowedTools: []` is not a blacklist, so it changes nothing.
    */
-  additionalSkillPaths: string[];
+  tools?: true | string[];
   /**
-   * Inherit skills discovered for the main session: `true` loads all of them, an
-   * array selects by skill name (the SKILL.md frontmatter `name`, not the directory
-   * name). Discovery is filesystem/configuration discovery, so CLI-only skill flags
-   * and the main session's own additional paths are not covered.
+   * The same set, described by exclusion: the child gets the whole main session set
+   * minus these names. A non-empty list also settles the direction, so `tools` is not
+   * read: `{ disallowedTools: [...] }` alone is the only spelling that starts from the
+   * whole set. An empty array excludes nothing and settles nothing, which makes it
+   * exactly equivalent to omitting the field.
+   *
+   * A fork may still DECLARE a name it cannot execute: its tool block mirrors the
+   * parent's captured bytes for the prompt cache, so this narrows the `tool_call`
+   * gate only.
+   */
+  disallowedTools?: string[];
+  /**
+   * The child's whole skill surface, inherited by name from the main session:
+   * `true` loads every discovered skill, an array selects by skill name (the
+   * SKILL.md frontmatter `name`, not the directory name). Discovery is
+   * filesystem/configuration discovery, so CLI-only skill flags and the main
+   * session's own additional paths are not covered.
    *
    * Applies to fresh-root children only. A fork child replays the parent's captured
    * system bytes for the provider's prompt-cache prefix, and that prompt already
    * carries the parent's skill section, so this flag cannot change it.
    */
-  inheritSkills?: boolean | string[];
+  skills?: boolean | string[];
   /**
    * Load the project's context files (AGENTS.md and friends) into this child's
-   * system prompt. Off by default: a spec that needs the rules reads them
-   * itself, at the point where it acts on them, which beats a snapshot taken
-   * when the parent started.
+   * system prompt. Not a copy of the parent's prompt: the child's own loader
+   * resolves them from the project directory, so a main session started with
+   * `-nc` still leaves an opted-in child holding the rules files.
+   *
+   * Off by default: a spec that needs the rules reads them itself, at the point
+   * where it acts on them, which beats a snapshot taken when the parent started.
    *
    * Applies to fresh-root children only. A fork child replays the parent's
    * captured system bytes verbatim for the provider's prompt-cache prefix, so
    * it carries whatever the parent was given and this flag cannot narrow it.
    */
-  inheritContextFiles?: boolean;
+  contextFiles?: boolean;
   role: AgentRole;
   /**
    * Per-spec spawn parameter schema; when present it replaces the shared

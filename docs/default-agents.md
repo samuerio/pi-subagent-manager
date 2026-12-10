@@ -2,7 +2,7 @@
 
 Six agents ship with the extension. They are code, not files: each one is an entry in
 [`src/agents/specs.ts`](../src/agents/specs.ts) with a name, tool description, system prompt, tool
-allowlist, skills, color, icon, and model role. Adding an agent means adding an entry there; the
+policy, skills, color, icon, and model role. Adding an agent means adding an entry there; the
 spawn tool, prompt guidance, `/agents` completion, and the widget badge all derive from that table.
 
 Retained threads keep the definition they were saved with, so changing a spec never rewrites an
@@ -10,14 +10,22 @@ existing agent's history.
 
 ## The six agents
 
-| Agent        | Spawn tool         | Role        | Tool allowlist                                                                                                            |
-| ------------ | ------------------ | ----------- | ------------------------------------------------------------------------------------------------------------------------- |
-| `task`       | `task_spawn`       | `subagents` | read, write, edit, bash, grep, find, ls, web_search, web_fetch, progress/pause, plus the inherited `playwright-cli` skill |
-| `finder`     | `finder_spawn`     | `subagents` | read, bash, grep, find, ls, progress/pause                                                                                |
-| `oracle`     | `oracle_spawn`     | `oracle`    | read, bash, grep, find, ls, progress/pause                                                                                |
-| `librarian`  | `librarian_spawn`  | `subagents` | read, bash, grep, find, ls, progress/pause, plus its `librarian` skill                                                    |
-| `simplifier` | `simplifier_spawn` | `subagents` | read, bash, grep, find, ls, progress/pause                                                                                |
-| `reviewer`   | `reviewer_spawn`   | `subagents` | read, bash, grep, find, ls, progress/pause                                                                                |
+| Agent        | Spawn tool         | Role        | Tools                                                                                    |
+| ------------ | ------------------ | ----------- | ---------------------------------------------------------------------------------------- |
+| `task`       | `task_spawn`       | `subagents` | inherits the main session's tools minus every orchestration verb; cannot spawn subagents |
+| `finder`     | `finder_spawn`     | `subagents` | read, bash, grep, find, ls, progress/pause                                               |
+| `oracle`     | `oracle_spawn`     | `oracle`    | read, bash, grep, find, ls, progress/pause                                               |
+| `librarian`  | `librarian_spawn`  | `subagents` | read, bash, grep, find, ls, progress/pause, plus the inherited `librarian` skill         |
+| `simplifier` | `simplifier_spawn` | `subagents` | read, bash, grep, find, ls, progress/pause                                               |
+| `reviewer`   | `reviewer_spawn`   | `subagents` | read, bash, grep, find, ls, progress/pause                                               |
+
+`task` has no allowlist of its own: it writes only `disallowedTools`, so it starts from the tools the
+main session currently exposes and a newly installed extension or activated MCP server reaches it
+without editing the spec table. This build's builtins are always part of that pool, even when the
+main session's mode hides them.
+Everything the orchestrator owns (the spawn verbs plus `agent_wait`, `agent_steer`, `agent_status`,
+`agent_output`, `agent_stop`) is subtracted again, which is what keeps a `task` child the deepest
+level of its subtree. A work tool the main session never activated stays absent.
 
 - **`task`** does the work: implementation, refactoring, debugging, and any bounded job. It searches
   with its own `grep`/`find`/`bash` and writes the change itself. It also inherits the
@@ -83,7 +91,7 @@ easier to review than a cascade of `.md` and `.yml` layers. Practical changes:
   `tests/specs.test.ts`.
 - **Different model per agent:** put the agent in its own role in `modes.json` instead of reusing
   `subagents`.
-- **Project context files:** `inheritContextFiles: true` loads the project's `AGENTS.md` files into
+- **Project context files:** `contextFiles: true` loads the project's `AGENTS.md` files into
   that child's system prompt. Only `task` sets it; leave it off for an agent that reads the rule
   files itself, which is fresher. Fork threads ignore it either way (see
   [threads](threads.md#context)).

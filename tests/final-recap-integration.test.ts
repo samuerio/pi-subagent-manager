@@ -539,7 +539,12 @@ test(
     let rootCalls = 0;
     await withOfflineHarness(
       {
-        specs: [testSpec("worker", { ...worker, tools: [...worker.tools, "worker_spawn"] })],
+        specs: [
+          testSpec("worker", {
+            ...worker,
+            tools: [...(Array.isArray(worker.tools) ? worker.tools : []), "worker_spawn"],
+          }),
+        ],
         managerSettings: { finalRecap: true },
         onRequest(request) {
           if (request.path === "/root/worker-0/leaf") return leaf.promise;

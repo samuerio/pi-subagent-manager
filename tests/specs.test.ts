@@ -4,7 +4,11 @@ import {
   AGENT_SPECS,
   getAgentSpec,
   listAgentSpecs,
+  orchestratorTools,
+  resolveAgentTools,
+  specToolPolicy,
   spawnToolName,
+  toolSelection,
   toolSurface,
 } from "../src/agents/specs.ts";
 import { AGENT_SPEC_NAMES, AGENT_ROLES } from "../src/types.ts";
@@ -19,24 +23,42 @@ test("the built-in roster is exactly the six documented agents", () => {
     assert.ok(AGENT_ROLES.includes(spec.role), spec.name);
     assert.ok(spec.description.length > 40, spec.name);
     assert.ok(spec.systemPrompt.length > 100, spec.name);
-    assert.equal(new Set(spec.tools).size, spec.tools.length, spec.name);
-    for (const tool of spec.tools) {
-      // Names are exact allowlist entries, so a stray pattern would silently allow nothing.
+    const policy = specToolPolicy(spec);
+    const declared = [...(policy.listed === true ? [] : policy.listed), ...policy.disallowed];
+    assert.equal(new Set(declared).size, declared.length, spec.name);
+    for (const tool of declared) {
+      // Names are exact policy entries, so a stray pattern would silently allow nothing.
       assert.match(tool, /^[a-z0-9_]+$/, `${spec.name}: ${tool}`);
     }
   }
 });
 
-test("toolSurface lists the full allowlist, working tools first, and flags read-only specs", () => {
+test("toolSurface states the policy: a full allowlist, or inheritance without a read-only claim", () => {
   for (const spec of AGENT_SPECS) {
     const surface = toolSurface(spec);
+    const policy = specToolPolicy(spec);
+    if (toolSelection(policy) !== "whitelist") {
+      assert.ok(surface.startsWith(`${spec.name} inherits the main session's tools`), spec.name);
+      // Inheritance receives whatever write tools the host has, so it never claims
+      // to be read-only, and it says so when delegation was subtracted away.
+      assert.equal(
+        surface.includes("It is read-only: it does not modify files."),
+        false,
+        spec.name,
+      );
+      assert.equal(surface.includes("has access to the following tools"), false, spec.name);
+      continue;
+    }
+    // `tools: true` cannot be enumerated, so it states the whole set instead.
+    assert.equal(policy.listed === true, false, spec.name);
     const listed = surface.match(/has access to the following tools: ([^.]+)/);
     assert.ok(listed, spec.name);
     // Work tools come first; the agent_* orchestration plumbing follows.
-    const workTools = spec.tools.filter((name) => !name.startsWith("agent_"));
-    const plumbing = spec.tools.filter((name) => name.startsWith("agent_"));
+    const listedNames = policy.listed === true ? [] : policy.listed;
+    const workTools = listedNames.filter((name) => !name.startsWith("agent_"));
+    const plumbing = listedNames.filter((name) => name.startsWith("agent_"));
     assert.deepEqual(listed[1].split(", "), [...workTools, ...plumbing], spec.name);
-    const writes = spec.tools.includes("edit") || spec.tools.includes("write");
+    const writes = listedNames.some((name) => name === "edit" || name === "write");
     assert.equal(
       surface.includes("It is read-only: it does not modify files."),
       !writes,
@@ -57,17 +79,17 @@ test("spawn tool descriptions carry the generated tool surface", () => {
 test("toolSurface states inherited skills without inventing a count", () => {
   const base = { name: "probe", tools: ["read", "write"] };
   assert.equal(
-    toolSurface({ ...base, inheritSkills: ["alpha"] }),
+    toolSurface({ ...base, skills: ["alpha"] }),
     "probe has access to the following tools: read, write. " +
       "It also loads the main session's skill `alpha`.",
   );
   assert.equal(
-    toolSurface({ ...base, inheritSkills: ["alpha", "beta"] }),
+    toolSurface({ ...base, skills: ["alpha", "beta"] }),
     "probe has access to the following tools: read, write. " +
       "It also loads the main session's skills `alpha`, `beta`.",
   );
   assert.equal(
-    toolSurface({ ...base, inheritSkills: true }),
+    toolSurface({ ...base, skills: true }),
     "probe has access to the following tools: read, write. " +
       "It also loads every skill discovered for the main session.",
   );
@@ -81,11 +103,31 @@ test("toolSurface states inherited skills without inventing a count", () => {
 test("no agent delegates; every agent reports progress and pauses", () => {
   const spawnVerbs = AGENT_SPECS.map((spec) => spawnToolName(spec.name));
   for (const spec of AGENT_SPECS) {
-    const spawns = spawnVerbs.filter((verb) => spec.tools.includes(verb));
-    assert.deepEqual(spawns, [], spec.name);
+    const policy = specToolPolicy(spec);
+    // Executable as the host sees it, assuming every name exists.
+    const everyName = [
+      ...(policy.listed === true ? [] : policy.listed),
+      ...policy.disallowed,
+      ...orchestratorTools(),
+      // Every child's locals carry the report verbs (`localNames`), so the pool has
+      // them whatever the policy says: a blacklist keeps them, a whitelist names them.
+      "agent_update",
+      "agent_pause",
+      "read",
+      "bash",
+      "grep",
+      "find",
+      "ls",
+    ];
+    const executable = resolveAgentTools(policy, { pool: everyName, available: everyName });
+    assert.deepEqual(
+      spawnVerbs.filter((verb) => executable.includes(verb)),
+      [],
+      spec.name,
+    );
     // Progress reporting is available to every agent; nothing can spawn a descendant.
     for (const tool of ["agent_update", "agent_pause"])
-      assert.ok(spec.tools.includes(tool), spec.name);
+      assert.ok(executable.includes(tool), spec.name);
     for (const control of [
       "agent_wait",
       "agent_steer",
@@ -93,7 +135,13 @@ test("no agent delegates; every agent reports progress and pauses", () => {
       "agent_output",
       "agent_stop",
     ])
-      assert.equal(spec.tools.includes(control), false, `${spec.name}: ${control}`);
+      assert.equal(executable.includes(control), false, `${spec.name}: ${control}`);
+    if (toolSelection(policy) === "blacklist") {
+      // The worker inherits, so every orchestrator verb has to be subtracted
+      // explicitly: `agent_stop` is a local verb and would leak otherwise.
+      for (const control of [...spawnVerbs, ...orchestratorTools([])])
+        assert.ok(policy.disallowed.includes(control), `${spec.name}: ${control}`);
+    }
   }
 });
 
@@ -108,26 +156,23 @@ test("no agent carries a model; routing is a role name", () => {
   assert.equal(getAgentSpec("oracle").role, "oracle");
 });
 
-test("only the librarian ships a skill; the worker inherits its one skill by name", () => {
-  const withSkills = AGENT_SPECS.filter((spec) => spec.additionalSkillPaths.length > 0);
+test("nothing ships a skill; the worker and the librarian inherit theirs by name", () => {
+  // Both capabilities are ordinary main-session skills, so the package carries no skill
+  // assets at all and every child's surface comes from the same whitelist mechanism.
   assert.deepEqual(
-    withSkills.map((spec) => spec.name),
-    ["librarian"],
+    AGENT_SPECS.filter((spec) => spec.skills !== undefined).map((spec) => spec.name),
+    ["task", "librarian"],
   );
-  assert.match(getAgentSpec("librarian").additionalSkillPaths[0]!, /skills\/librarian$/);
-  // Browser automation travels with the main session instead of the package.
-  assert.deepEqual(getAgentSpec("task").additionalSkillPaths, []);
-  assert.deepEqual(getAgentSpec("task").inheritSkills, ["playwright-cli"]);
-  assert.deepEqual(
-    AGENT_SPECS.filter((spec) => spec.inheritSkills !== undefined).map((spec) => spec.name),
-    ["task"],
-  );
+  assert.deepEqual(getAgentSpec("task").skills, ["playwright-cli"]);
+  assert.deepEqual(getAgentSpec("librarian").skills, ["librarian"]);
+  const shipped = AGENT_SPECS.filter((spec) => spec.skills === true);
+  assert.deepEqual(shipped, []);
 });
 
 test("only the worker opts into the project's context files", () => {
   // The rest read the rule files themselves, at the point where they act on
   // them, which beats a snapshot taken when the parent started.
-  const inheriting = AGENT_SPECS.filter((spec) => spec.inheritContextFiles === true);
+  const inheriting = AGENT_SPECS.filter((spec) => spec.contextFiles === true);
   assert.deepEqual(
     inheriting.map((spec) => spec.name),
     ["task"],

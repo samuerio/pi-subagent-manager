@@ -8,7 +8,7 @@ import { withOfflineHarness } from "./helpers/integrationHarness.ts";
 import { testSpec } from "./helpers/spec.ts";
 
 /**
- * `inheritContextFiles` turns the child loader's `noContextFiles` off, so a
+ * `contextFiles` turns the child loader's `noContextFiles` off, so a
  * FRESH root of that spec carries the workspace AGENTS.md in its system
  * prompt. A fork of the same spec must not care: it replays the parent's
  * captured system bytes through `forceSystemPrompt`, and the loader-composed
@@ -17,7 +17,7 @@ import { testSpec } from "./helpers/spec.ts";
  * active on fresh roots and inert on forks in a single run.
  */
 const inheriting = testSpec("inheriting", {
-  inheritContextFiles: true,
+  contextFiles: true,
   tools: ["agent_update"],
   systemPrompt: "ONLY INHERITING CHILD PROMPT",
 });

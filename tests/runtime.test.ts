@@ -302,7 +302,7 @@ test("isolated real SDK driver without credentials", async (t) => {
           type: testSpec("worker", {
             systemPrompt: "ONLY CHILD PROMPT",
             tools: [],
-            inheritContextFiles: true,
+            contextFiles: true,
           }),
         }),
       );
@@ -893,7 +893,7 @@ test("isolated real SDK driver without credentials", async (t) => {
     );
 
     await t.test(
-      "the spec allowlist is exact: unlisted tools are never declared or callable",
+      "an explicit allowlist is exact: unlisted tools are never declared or callable",
       async () => {
         let executions = 0;
         const probe: ToolDefinition = {
@@ -947,6 +947,79 @@ test("isolated real SDK driver without credentials", async (t) => {
           );
           assert.equal(executions, 0);
         } finally {
+          scripted = undefined;
+          next = answer("child answer");
+        }
+      },
+    );
+
+    await t.test(
+      "an inherited policy declares the host pool, and the subtraction still narrows it",
+      async () => {
+        const echo: ToolDefinition = {
+          name: "pool_echo",
+          label: "Echo",
+          description: "Inherited echo",
+          parameters: Type.Object({}),
+          async execute() {
+            return { content: [{ type: "text", text: "echo" }], details: undefined };
+          },
+        };
+        const previous = inheritedTools;
+        // One root-declared extension tool plus a builtin the policy never lists.
+        inheritedTools = { tools: [echo], activeNames: ["pool_echo", "read"] };
+        try {
+          next = answer("inherited");
+          const inheriting = await create(
+            options({
+              path: "/root/inherit",
+              type: testSpec("worker", {
+                systemPrompt: "ONLY CHILD PROMPT",
+                tools: undefined,
+                disallowedTools: ["bash"],
+              }),
+            }),
+          );
+          await inheriting.prompt("Declare the inherited pool");
+          const declared = requests.at(-1)!.toolNames;
+          // The pool is the root's active names plus this build's builtins, in order.
+          assert.equal(declared[0], "pool_echo");
+          assert.ok(declared.includes("read"));
+          assert.ok(declared.includes("grep"));
+          assert.equal(declared.includes("bash"), false, "disallowedTools narrowed the pool");
+
+          // `[]` is the other state: no inheritance at all, additions only.
+          const strict = await create(
+            options({
+              path: "/root/no-tools",
+              type: testSpec("worker", {
+                systemPrompt: "ONLY CHILD PROMPT",
+                tools: [],
+              }),
+            }),
+          );
+          await strict.prompt("Declare nothing");
+          assert.deepEqual(requests.at(-1)!.toolNames, []);
+
+          // A fresh root never registers a subtracted name, so the SDK refuses it
+          // before the driver's gate; the gate wording is a fork-only surface.
+          const blocked = toolCall("blocked-bash", "bash");
+          scripted = (stream) => {
+            stream.push({ type: "start", partial: blocked });
+            stream.push({ type: "done", reason: "toolUse", message: blocked });
+            stream.end(blocked);
+          };
+          next = answer("after blocked bash");
+          await inheriting.prompt("Try a subtracted tool");
+          const result = inheriting
+            .snapshot()
+            .find((msg) => msg.role === "toolResult" && msg.toolCallId === "blocked-bash");
+          assert.ok(result, "the refused call is recorded");
+          assert.match(JSON.stringify(result), /Tool bash not found/);
+          await inheriting.dispose();
+          await strict.dispose();
+        } finally {
+          inheritedTools = previous;
           scripted = undefined;
           next = answer("child answer");
         }

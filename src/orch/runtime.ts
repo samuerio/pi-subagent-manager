@@ -42,7 +42,7 @@ import type { SubagentExtensionSelection } from "../prefs/settings.ts";
 import { modelIdentity } from "../prefs/models.ts";
 import { type AgentSpec, type DriverFactory, type DriverOptions } from "../types.ts";
 import { resolveRoleRouting } from "./routing.ts";
-import { canSpawnAndWait } from "../agents/specs.ts";
+import { canSpawnAndWait, resolveAgentTools, specToolPolicy } from "../agents/specs.ts";
 import { HANDBACK_PROTOCOL, SPAWN_PROTOCOL } from "./fork-prompt.ts";
 
 import {
@@ -226,11 +226,11 @@ export function createDriverFactory(
   const createDriver: DriverFactory = async (options) => {
     options.signal.throwIfAborted();
     const ctx = getRootContext();
-    // Every info diagnostic in this factory carries the same shape; only the text differs.
-    const note = (message: string) =>
+    // Every diagnostic in this factory carries the same shape; only text and level differ.
+    const note = (message: string, level: "info" | "warning" = "info") =>
       options.onEvent({
         kind: "diagnostic",
-        diagnostic: { level: "info", source: options.path, message },
+        diagnostic: { level, source: options.path, message },
       });
     // Tool policy is a startup snapshot; retained live sessions keep their selected set.
     // Forks force it off: extension tools would break the byte-identical declaration set.
@@ -402,15 +402,23 @@ export function createDriverFactory(
     // name from here unless the child reproduces the declaration itself.
     const snapshotTools = new Map(inherited.tools.map((tool) => [tool.name, tool]));
     const builtinFactoryNames = new Set(inherited.builtinNames ?? []);
-    // A spec's tool list is a complete allowlist: a name outside it is blocked,
-    // and a listed-but-unavailable name is simply absent. Unknown names are not
-    // an error so a spec can list a builtin the running Pi build does not expose.
+    // A policy name that is unavailable here is simply absent; unknown names are not
+    // an error, so a spec can list a builtin the running Pi build does not expose.
     const available = [...localNames, ...externalTools.map((tool) => tool.name)];
-    const specTools = options.type.tools ?? [];
-    const toolNames = specTools.filter((name) => available.includes(name));
-    const allowed = new Set(toolNames);
-    const specToolNames = new Set(specTools);
+    const policy = specToolPolicy(options.type);
+    // `tools` and `disallowedTools` describe the same set from two sides, so a
+    // blacklist retires the whitelist. Say so rather than silently ignoring it;
+    // an absent or empty whitelist was never describing anything.
+    if (policy.disallowed.length > 0 && (policy.listed === true || policy.listed.length > 0)) {
+      note(
+        "tools is ignored because disallowedTools is non-empty (a blacklist starts from the whole set, so there is no whitelist left to describe)",
+      );
+    }
     const rootActive = new Set(inherited.activeNames);
+    // The inherit pool: the main session's exposed names in its own order, then this
+    // child's locals. Builtins are always in `localNames`, so inherit mode never
+    // depends on which tools the root's current mode happens to hide.
+    const inheritPool = [...new Set([...rootActive, ...localNames])];
     const isLocalOrchestrator = (name: string) =>
       (LOCAL_ORCHESTRATORS as readonly string[]).includes(name);
     /**
@@ -435,8 +443,8 @@ export function createDriverFactory(
      * declarations, so any per-name difference (`declareToolChanges`) rewrites the
      * tools block and truncates the cached prefix at the tools segment. Names this
      * driver cannot resolve drop out (a byte divergence worth surfacing) but never
-     * fail the spawn. Everything outside `spec.tools` is declared-yet-blocked in
-     * the `tool_call` handler below.
+     * fail the spawn. Everything outside the executable set is declared-yet-blocked
+     * in the `tool_call` handler below.
      */
     const capturedToolNames = fork
       ? (() => {
@@ -456,6 +464,21 @@ export function createDriverFactory(
         })()
       : [];
     /**
+     * The executable set, and the non-fork declaration list with it.
+     *
+     * A fork resolves against the CAPTURED names on both sides, never the live pool:
+     * the parent's later activation changes must not move this child's gate, and a
+     * replayed tool block can only ever call what it declares, so a name the parent
+     * never declared is not executable here even when this child registers it.
+     *
+     * Non-fork declaration follows the executable set exactly: every resolved name
+     * comes from `localNames`, the root's active set, or the policy itself.
+     */
+    const executable = options.fork
+      ? resolveAgentTools(policy, { pool: capturedToolNames, available: capturedToolNames })
+      : resolveAgentTools(policy, { pool: inheritPool, available });
+    const allowed = new Set(executable);
+    /**
      * Definitions the child must take from the parent's live root loadout.
      * Non-fork: inherited extension tools inside the spec allowlist (unchanged).
      * Fork: every captured name the child cannot reproduce locally — extension/
@@ -473,11 +496,9 @@ export function createDriverFactory(
         })
       : externalTools.filter((tool) => allowed.has(tool.name));
     // Preserve deferred/codemode exposure rather than flooding model declarations with MCP tools.
-    const activeToolNames = fork
-      ? capturedToolNames
-      : toolNames.filter(
-          (name) => localNames.has(name) || rootActive.has(name) || specToolNames.has(name),
-        );
+    // The declaration IS the registry: a name the model cannot see must not be reachable
+    // through a script either, so execution is the only layer that narrows further.
+    const activeToolNames = fork ? capturedToolNames : executable;
     const declared = new Set(activeToolNames);
     const projectTrusted = ctx.isProjectTrusted?.() ?? false;
     const extensionsRequested = !(
@@ -486,14 +507,14 @@ export function createDriverFactory(
     );
     // A fork replays the parent's captured system bytes, so the skill section cannot
     // change; skip both the inheritance and the discovery that would feed it.
-    const rawSkillSelection = options.type.inheritSkills;
+    const rawSkillSelection = options.type.skills;
     const rawSkillRequested =
       rawSkillSelection === true ||
       (Array.isArray(rawSkillSelection) && rawSkillSelection.length > 0);
     const skillsRequested = !options.fork && rawSkillRequested;
     if (options.fork && rawSkillRequested) {
       note(
-        "inheritSkills is ignored on fork threads (a fork replays the parent's system prompt, which carries no skill section)",
+        "skills is ignored on fork threads (a fork replays the parent's system prompt, which carries no skill section)",
       );
     }
     const discovered =
@@ -507,18 +528,17 @@ export function createDriverFactory(
       ? pickInheritedSkills({
           selection: rawSkillSelection,
           discovered: discovered.skills,
-          additionalSkillPaths: options.type.additionalSkillPaths,
           cwd: ctx.cwd,
           agentDir,
         })
       : EMPTY_INHERITED_SKILLS;
+    // A whitelisted name the host lacks is a configuration error: the child silently loses
+    // a capability the spec assumed, so this is louder than the informational notes above.
     for (const name of inheritedSkills.missing)
-      note(`inheritSkills: skill "${name}" not found in the main session`);
-    for (const name of inheritedSkills.shadowed)
-      note(`inheritSkills: skill "${name}" shadowed by the spec's own copy`);
+      note(`skills: "${name}" is not provided by the main session`, "warning");
     // A dropped SKILL.md is the usual reason a name looks absent.
     for (const warning of inheritedSkills.warnings)
-      note(`inheritSkills: skill discovery warning: ${warning}`);
+      note(`skills: skill discovery warning: ${warning}`);
     const subagentExtensions = extensionPaths.length > 0;
     // Keep discovery settings OUT of this loader: reload() resolves packages with
     // auto-install enabled. An empty in-memory package/resource list ensures it
@@ -619,18 +639,12 @@ export function createDriverFactory(
             return base;
           }
         : undefined,
-      // Discovery off; `additionalSkillPaths` still applies, so the two compose
-      // into an exact per-spec skill allowlist.
+      // Discovery off: the spec's inherited names are the child's whole skill surface.
       noSkills: true,
-      // Spec paths first: Pi resolves a duplicate skill name by first occurrence, so
-      // a spec that ships its own copy keeps it and the inherited one is dropped.
-      additionalSkillPaths: [
-        ...(options.type.additionalSkillPaths ?? []),
-        ...inheritedSkills.paths,
-      ],
+      additionalSkillPaths: [...inheritedSkills.paths],
       noPromptTemplates: true,
-      // Opt-in per spec; see AgentSpec.inheritContextFiles for the default and the fork caveat.
-      noContextFiles: !(options.type.inheritContextFiles ?? false),
+      // Opt-in per spec, resolved by this child's loader; see AgentSpec.contextFiles.
+      noContextFiles: !(options.type.contextFiles ?? false),
       noThemes: true,
       systemPrompt: [
         options.type.systemPrompt,
@@ -644,16 +658,17 @@ export function createDriverFactory(
       appendSystemPromptOverride: () => [],
       extensionFactories: [
         // These orchestrators must see the CHILD loadout. Forwarding root codemode would
-        // let scripts discover/call tools outside the child's allow/block policy. A fork
-        // recreates them whenever the parent declared them, whatever the spec allows.
-        ...((fork ? declared.has("codemode") : allowed.has("codemode"))
+        // let scripts discover/call tools outside the child's allow/block policy. They are
+        // recreated whenever the child DECLARES them: on a fork that is the parent's
+        // captured set (whatever the spec allows), on a fresh root declaration is execution.
+        ...(declared.has("codemode")
           ? [
               subagentExtensions
                 ? { name: "child-codemode", factory: createCodemodeExtension(), replaceable: true }
                 : createCodemodeExtension(),
             ]
           : []),
-        ...((fork ? declared.has("tool_search") : allowed.has("tool_search"))
+        ...(declared.has("tool_search")
           ? [
               subagentExtensions
                 ? {
@@ -682,7 +697,7 @@ export function createDriverFactory(
           pi.on("tool_call", (event) =>
             allowed.has(event.toolName)
               ? undefined
-              : { block: true, reason: "Tool is not in this agent's allowlist" },
+              : { block: true, reason: "Tool is not available to this agent" },
           );
         },
       ],
@@ -705,10 +720,9 @@ export function createDriverFactory(
       ...(fork ? options.tools : options.tools.filter((tool) => allowed.has(tool.name))),
       ...(subagentExtensions ? [] : mirroredTools),
     ].filter((tool) => !isLocalOrchestrator(tool.name));
-    // Registry allowlist: every captured name plus the child-local agent_* verbs.
-    const registryToolNames = fork
-      ? [...new Set([...activeToolNames, ...options.tools.map((tool) => tool.name), ...toolNames])]
-      : toolNames;
+    // Declared tools are also the registered ones. A fork's local verbs still arrive
+    // through `customTools`, but only registration of a declared name keeps a
+    // definition alive, so a fork drops whatever its parent never declared.
     try {
       ({ session } = await createAgentSession({
         cwd: ctx.cwd,
@@ -722,7 +736,7 @@ export function createDriverFactory(
         sessionManager,
         // SDK `tools` is both a registry allowlist and an initial active list.
         // Register every permitted deferred tool, then narrow declarations after bind.
-        tools: registryToolNames,
+        tools: activeToolNames,
         customTools,
       }));
     } catch (error) {

@@ -31,7 +31,6 @@ const definition: AgentSpec = {
   description: "Worker",
   systemPrompt: "Work",
   tools: [],
-  additionalSkillPaths: [],
   role: "subagents",
   icon,
 };

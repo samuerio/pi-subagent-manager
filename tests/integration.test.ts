@@ -304,7 +304,6 @@ test(
       name: "offline",
       description: "Offline lifecycle worker",
       tools: ["agent_pause"],
-      additionalSkillPaths: [],
       role: "subagents",
       systemPrompt: "ONLY OFFLINE CHILD",
     };

@@ -4,14 +4,19 @@ import {
   AGENT_SPECS,
   getAgentSpec,
   listAgentSpecs,
+  policyToolList,
+  specToolPolicy,
   spawnToolName,
   spawnToolNames,
+  toolSelection,
 } from "../src/agents/specs.ts";
 import { AGENT_COLORS } from "../src/prefs/colors.ts";
 import { AGENT_SPEC_NAMES } from "../src/types.ts";
 import { agentTools } from "../src/orch/tools.ts";
 
 const reviewer = getAgentSpec("reviewer");
+/** Host-free executable names: the whitelist plus its additions, minus subtractions. */
+const reviewerTools = policyToolList(specToolPolicy(reviewer)) ?? [];
 const spawnTools = agentTools(() => ({}) as any, "/root");
 
 test("the reviewer sits last in the shipped roster", () => {
@@ -28,14 +33,13 @@ test("the reviewer sits last in the shipped roster", () => {
 
 test("the reviewer reuses the worker role and display tokens", () => {
   assert.equal(reviewer.role, "subagents");
-  assert.deepEqual(reviewer.additionalSkillPaths, []);
   assert.ok(AGENT_COLORS.includes(reviewer.color as (typeof AGENT_COLORS)[number]));
   assert.match(reviewer.icon ?? "", /^\p{Co}$/u);
 });
 
 test("the reviewer may read and report but never write or delegate", () => {
   for (const tool of ["read", "bash", "grep", "find", "ls", "agent_update", "agent_pause"])
-    assert.ok(reviewer.tools.includes(tool), tool);
+    assert.ok(reviewerTools.includes(tool), tool);
   for (const tool of [
     "write",
     "edit",
@@ -45,12 +49,17 @@ test("the reviewer may read and report but never write or delegate", () => {
     "agent_output",
     "agent_stop",
   ])
-    assert.equal(reviewer.tools.includes(tool), false, tool);
+    assert.equal(reviewerTools.includes(tool), false, tool);
   for (const spec of AGENT_SPECS)
-    assert.equal(reviewer.tools.includes(spawnToolName(spec.name)), false, spec.name);
+    assert.equal(reviewerTools.includes(spawnToolName(spec.name)), false, spec.name);
   // The roster is flat: no built-in agent delegates, so only /root orchestrates.
-  assert.equal(getAgentSpec("task").tools.includes("finder_spawn"), false);
-  assert.equal(getAgentSpec("task").tools.includes("reviewer_spawn"), false);
+  const taskPolicy = specToolPolicy(getAgentSpec("task"));
+  assert.equal(taskPolicy.disallowed.includes("finder_spawn"), true);
+  assert.equal(taskPolicy.disallowed.includes("reviewer_spawn"), true);
+  // The worker starts from the whole set, so "no spawn" is a subtraction rather than
+  // an empty allowlist.
+  assert.deepEqual(taskPolicy.listed, []);
+  assert.equal(toolSelection(taskPolicy), "blacklist");
   assert.ok(spawnTools.some((tool) => tool.name === "reviewer_spawn"));
 });
 
@@ -79,8 +88,9 @@ test("reviewer_spawn swaps task for typed target params", () => {
   assert.doesNotMatch(tool.description, /not supported|refuse|use \/review/i);
   // The rubric belongs to the child prompt only; per-turn tool descriptions stay small.
   assert.doesNotMatch(tool.description, /Review Guidelines/);
-  // 2100 leaves room for the generated tool-surface line.
-  assert.ok(tool.description.length < 2100, String(tool.description.length));
+  // 2200 leaves room for the generated tool-surface line, which lists the report
+  // verbs too now that they are ordinary allowlist entries.
+  assert.ok(tool.description.length < 2200, String(tool.description.length));
 });
 
 test("the reviewer prompt drops the unreachable descriptor-repair branch", () => {

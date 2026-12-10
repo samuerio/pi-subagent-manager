@@ -22,7 +22,7 @@ Tests run offline with no model credentials. Scripted-provider SDK tests cover n
 | `src/orch/tools.ts`        | Caller-bound model tools                                                                                                    |
 | `src/orch/prompt.ts`       | System-prompt guidance per mode                                                                                             |
 | `src/orch/housekeeping.ts` | [lab] Housekeeping summarizer: throttling, cancellation, model resolution and the one-line summary call                     |
-| `src/agents/specs.ts`      | The built-in agent roster: prompts, tool allowlists, skill paths and inheritance, role, color, icon                         |
+| `src/agents/specs.ts`      | The built-in agent roster and the tool-policy resolver: prompts, tool policy, skills, role, color, icon                     |
 | `src/modes/`               | `modes.json` management: schema, locked/atomic file layer, `/mode` runtime and dialogs, prompt history, editor border label |
 | `src/orch/routing.ts`      | `modes.json` role pins for the `oracle` and `subagents` model roles                                                         |
 | `src/prefs/settings.ts`    | Manager settings, validation, safe paths                                                                                    |

@@ -24,7 +24,7 @@ import {
 } from "./capture.ts";
 import { assertForkEligible } from "./eligibility.ts";
 import { buildForkTail } from "./fork-prompt.ts";
-import { canSpawnAndWait } from "../agents/specs.ts";
+import { policySpawnsChildren, policyToolList, specToolPolicy } from "../agents/specs.ts";
 import { modelIdentity } from "../prefs/models.ts";
 import { DEFAULT_MANAGER_SETTINGS, type ManagerSettings } from "../prefs/settings.ts";
 
@@ -76,22 +76,26 @@ function normalizeSavedSpec(
 ): AgentSpec {
   const name = typeof stored?.name === "string" && stored.name ? stored.name : "unknown";
   const live = fallback(name);
-  const skillSelection = stored?.inheritSkills ?? live?.inheritSkills;
+  const skillSelection = stored?.skills ?? live?.skills;
+  // `tools` is fail-closed by construction: an absent value allows nothing, so a
+  // record written before the field existed (or by a different build) restores with
+  // no tools instead of with every tool the main session happens to have.
+  const tools =
+    stored?.tools === true ? true : Array.isArray(stored?.tools) ? [...stored.tools] : [];
+  const disallowedTools = Array.isArray(stored?.disallowedTools)
+    ? [...stored.disallowedTools]
+    : live?.disallowedTools;
   return {
     name,
     description: stored?.description ?? live?.description ?? name,
     systemPrompt: stored?.systemPrompt ?? live?.systemPrompt ?? "",
-    tools: Array.isArray(stored?.tools) ? [...stored.tools] : (live?.tools ?? []),
-    additionalSkillPaths: Array.isArray(stored?.additionalSkillPaths)
-      ? [...stored.additionalSkillPaths]
-      : (live?.additionalSkillPaths ?? []),
-    ...(skillSelection ? { inheritSkills: skillSelection } : {}),
+    tools,
+    ...(disallowedTools === undefined ? {} : { disallowedTools }),
+    ...(skillSelection ? { skills: skillSelection } : {}),
     role: stored?.role ?? live?.role ?? "subagents",
     ...((stored?.color ?? live?.color) ? { color: stored?.color ?? live?.color } : {}),
     ...((stored?.icon ?? live?.icon) ? { icon: stored?.icon ?? live?.icon } : {}),
-    ...((stored?.inheritContextFiles ?? live?.inheritContextFiles)
-      ? { inheritContextFiles: true }
-      : {}),
+    ...((stored?.contextFiles ?? live?.contextFiles) ? { contextFiles: true } : {}),
   };
 }
 
@@ -474,6 +478,7 @@ export class ThreadManager {
     // the captured parent bytes, so identity, role contract and task travel as
     // one user message. Fresh roots keep the plain task text. Built before the
     // reservation so a tail failure cannot strand a half-started record.
+    const forkPolicy = specToolPolicy(type);
     const forkTail =
       fork === undefined || parent === null
         ? undefined
@@ -481,11 +486,12 @@ export class ThreadManager {
             path,
             parentPath: parent,
             spec: type,
-            // Declared tools mirror the parent byte-for-byte; the driver narrows
-            // EXECUTION to this allowlist. Only the spawn naming protocol needs
-            // the executable set, and spec.tools is where those verbs live.
-            allowedTools: type.tools,
-            hasSpawnProtocol: canSpawnAndWait((name) => type.tools.includes(name)),
+            // Declared tools mirror the parent byte-for-byte, so the tail can only
+            // speak for the policy: the host-free half (undefined = inherits) and
+            // whether the orchestration verbs survive it. The driver's gate decides
+            // what actually runs.
+            allowedTools: policyToolList(forkPolicy),
+            hasSpawnProtocol: policySpawnsChildren(forkPolicy),
             task: args.task,
           });
     const now = Date.now();
