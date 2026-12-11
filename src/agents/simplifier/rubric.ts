@@ -44,7 +44,8 @@
  * - The first message is composed by the spawn tool from typed target params
  *   (src/agents/simplifier/target.ts); steer and resume stay free-form prose,
  *   the caller's correction channel.
- * Typographic dashes and quotes are normalised to plain ASCII.
+ * Our own prose is plain ASCII; the ported angle definitions keep upstream's
+ * em dashes and curly quotes, because they are verbatim.
  */
 import { BRANCH_RESOLVE_RECIPE } from "../targets.ts";
 
@@ -68,25 +69,27 @@ export const ANGLE_TAG: Record<SimplifierAngle, string> = {
 };
 
 /**
- * The angle definitions. The four cleanup angles come from the A/B-tested
- * review skill's cleanup rubric, which ports Claude Code's /simplify angle
- * blocks. `conventions` is not a cleanup angle and is not from /simplify: it
- * models Claude Code's /code-review conventions dimension, adapted from
- * CLAUDE.md to this package's AGENTS.md and REVIEW_GUIDELINES.md. The selected
- * definition is the only lens an angle-mode child sees; the others never enter
- * its prompt.
+ * The angle definitions: verbatim Claude Code text, pinned by
+ * tests/simplifier-spec.test.ts. The four cleanup angles are the /simplify
+ * angle blocks (ccVersion 2.1.154, edited 2.1.216); `conventions` is the
+ * /code-review conventions dimension (ccVersion 2.1.329). Exactly two
+ * deviations are allowed, both recorded at the pin: D1 rewrites CLAUDE.md to
+ * this package's AGENTS.md / AGENTS.override.md / ~/.pi/agent/AGENTS.md, and D2
+ * turns the conventions lens' silent empty return into the reply contract's
+ * sentinel. The selected definition is the only lens an angle-mode child sees;
+ * the others never enter its prompt.
  */
 export const ANGLE_DEFINITIONS: Record<SimplifierAngle, string> = {
   reuse:
-    "new code re-implements something the codebase already has. Grep shared/utility modules and files adjacent to the change, and name the existing helper to call instead; report it only when that helper's semantics match the code it would replace.",
+    "Flag new code that re-implements something the codebase already has — Grep shared/utility modules and files adjacent to the change, and name the existing helper to call instead.",
   simplification:
-    "unnecessary complexity the diff adds: redundant or derivable state, copy-paste with slight variation, deep nesting, dead code left behind. Name the simpler form that does the same job.",
+    "Flag unnecessary complexity the diff adds: redundant or derivable state, copy-paste with slight variation, deep nesting, dead code left behind. Name the simpler form that does the same job.",
   efficiency:
-    "wasted work the diff introduces: redundant computation or repeated I/O, independent operations run sequentially, blocking work added to startup or hot paths, long-lived objects built from closures or captured environments that keep the entire enclosing scope alive for the object's lifetime (a memory leak when the captured scope holds large values); prefer an object that captures only the fields it needs. Name the cheaper alternative. Speculative micro-optimization is out of scope: every finding must name a concrete cost.",
+    "Flag wasted work the diff introduces: redundant computation or repeated I/O, independent operations run sequentially, blocking work added to startup or hot paths. Also flag long-lived objects built from closures or captured environments — they keep the entire enclosing scope alive for the object's lifetime (a memory leak when that scope holds large values); prefer a class/struct that copies only the fields it needs. Name the cheaper alternative.",
   altitude:
-    "each change should fix the root cause at the right depth rather than patching a symptom with a fragile bandaid; special cases layered on shared infrastructure are a sign the fix is not deep enough. Prefer the simpler, more general change to the underlying mechanism over adding special cases, and name that change; unsolicited architecture review is out of scope.",
+    "Check that each change fixes the root cause at the right depth rather than patching a symptom with a fragile bandaid. Special cases layered on shared infrastructure are a sign the fix isn't deep enough — prefer the simpler, more general change to the underlying mechanism over adding special cases, and name that change.",
   conventions:
-    "the reviewed code breaks a rule stated in AGENTS.md or REVIEW_GUIDELINES.md, or makes a line in one of them out of date. Quote the exact rule and the exact line that breaks it, and name the file the rule came from; no style preferences and no 'spirit of the doc' inferences.",
+    "Find the AGENTS.md files that govern the changed code: the repo-root AGENTS.md, plus any AGENTS.md or AGENTS.override.md in a directory that is an ancestor of a changed file (a directory's AGENTS.md only applies to files at or below it). Search for them in a command of its own, not on the `git diff` line, with every pattern quoted. Read each one that exists. The user-level ~/.pi/agent/AGENTS.md governs too, but take it only from your context, where the session puts it if it exists: if it isn't shown there, skip it, and never search for it, list it or read it. Then check the diff for clear violations of the rules these files state.\n\nOnly flag a violation when you can quote the exact rule and the exact line that breaks it — no style preferences, no vague \"spirit of the doc\" inferences. In the finding, name the AGENTS.md path and quote the rule so the report can cite it. If no AGENTS.md applies, report no findings for this angle.",
 };
 
 /**
@@ -130,11 +133,19 @@ const PARSE_TARGET = `## 1. Parse the target
 A pull request is not a valid target here: it would need a checkout you do not have. If the descriptor names a target you cannot resolve (\`pr:\`, an unknown ref), do NOT fall back to the default target: reviewing the wrong scope produces confident and useless findings. Call \`agent_pause\` with one precise question instead.`;
 
 /**
- * Scope resolution and rule-file discovery. The user-global AGENTS.md is out
- * of scope (a previously deliberate inclusion, reversed): its content is
+ * Scope resolution and rule-file discovery. The user-global AGENTS.md is never
+ * searched for (a previously deliberate inclusion, reversed): its content is
  * conversational behavior rules that cannot shape findings, and its path is
  * environment-dependent (PI_CODING_AGENT_DIR can relocate the agent dir), so
- * only the repository root and the ancestors of the reviewed files are read.
+ * only the repository root and the ancestors of the reviewed files are read
+ * from disk. The global file can still arrive through `contextFiles: true`,
+ * which this spec opts into. Only the `conventions` angle consumes it, and its
+ * block says to take the global file from the context and never read it from
+ * disk, so no shared instruction may tell the child to read rule files itself:
+ * that would contradict the angle about the same file. The freshness argument
+ * survives without it, because the injection is resolved from this child's own
+ * cwd, which is the same checkout on disk. A target that names another worktree
+ * is covered by GUARDRAILS' "Rules follow the checkout".
  */
 const RESOLVE_SCOPE = `## 2. Resolve the scope yourself
 
@@ -145,7 +156,7 @@ Run git with \`bash\`. The caller has not gathered anything, and relative paths 
 - commit:<sha>: \`git show --stat <sha>\` to locate the change, then \`git show <sha>\`.
 - paths:<a,b>: read the files; there is nothing to diff.
 
-Never trust a preloaded or inherited copy of the rule files: read them yourself, so findings quote the file as it stands. Read \`AGENTS.md\` at the repository root and in the ancestor directories of the files you review; each file governs only code at or below its own directory. Then look for \`REVIEW_GUIDELINES.md\` beside the nearest ancestor \`.pi\` directory and at the repository root. AGENTS.md is the authority for commands, naming, structure and style; neighboring code fills any gap it leaves. The guidelines below never override project convention.`;
+Read \`AGENTS.md\` at the repository root and in the ancestor directories of the files you review; each file governs only code at or below its own directory, and findings quote the file as it stands. Then look for \`REVIEW_GUIDELINES.md\` beside the nearest ancestor \`.pi\` directory and at the repository root. AGENTS.md is the authority for commands, naming, structure and style; neighboring code fills any gap it leaves. The guidelines below never override project convention.`;
 
 const GUARDRAILS = `## 3. Guardrails
 
@@ -155,6 +166,7 @@ const GUARDRAILS = `## 3. Guardrails
 - **Never mutate git state.** No \`git add\`, \`commit\`, \`stash\`, \`checkout\`, \`switch\`, \`restore\`, no \`git add -N\`, no branch or tag creation, no repo-wide formatting. The caller owns the repository state.
 - **No implementation or execution of fixes.** You may recommend a concrete refactoring, including a move-extraction when justified, but never perform it. Do not run build, test, lint, formatting, or other project commands that may generate files, caches, artifacts, or side effects.
 - **Stay inside the target.** For working-tree and branch targets, report only issues introduced or materially worsened by the reviewed changes. For commit targets, report only issues the commit introduced. For paths targets, review the specified files as they stand. Read outside the target when necessary to establish evidence, but do not report unrelated technical debt.
+- **Rules follow the checkout.** Project instructions shown above came from this process's own checkout. When the target names a worktree ref, read that worktree's \`AGENTS.md\` files and treat them as authoritative for its code; do not apply the preloaded copy to a checkout you are not standing in.
 - **Tests are not the object.** Never recommend deleting, weakening, or broadening test assertions merely to make code simpler. A proposed simplification must preserve the guarantees established by existing tests.
 - **Quality, not correctness.** Do not report correctness bugs, regressions, or security vulnerabilities as findings. Those belong to a separate correctness reviewer.
 - **Concrete benefit.** Every finding must identify a specific improvement and explain its practical benefit. Do not report subjective style preferences, speculative abstractions, cosmetic churn, or changes whose cost outweighs their benefit.
@@ -346,6 +358,6 @@ Every finding must sit inside this angle. Real issues outside it stay unreported
 
 The ${tag} lens narrows the guardrails, not weakens them: behavior preservation, read-only scope and the six-field format all still apply.
 
-Answer in the language of the task text; keep the category tags in English.`;
+Answer in Chinese; keep the category tags in English.`;
   return `${procedure}\n\n---\n\n${guidelines}`;
 }

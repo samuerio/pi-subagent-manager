@@ -25,6 +25,8 @@ const answer = (text: string): AssistantMessage => ({
     cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
   },
 });
+// A canned child reply. The rubric no longer pins the verdict to the first
+// line, so this fixture is only the shape the caller has to read.
 const review = `Verdict: correct
 
 No blocking findings.
@@ -95,10 +97,10 @@ test(
         assert.match(child.messagesText, /TARGET: working-tree/);
         // The composed task is the only content channel: neither caller prose
         // nor a self-sufficiency bypass reaches the child.
-        assert.match(
-          child.messagesText,
-          /Read AGENTS\.md \/ CLAUDE\.md \/ REVIEW_GUIDELINES\.md yourself/,
-        );
+        // The rules arrive preloaded now, so the task only names what it must
+        // still do itself: read the review guidelines and resolve the diff.
+        assert.match(child.messagesText, /The project's AGENTS\.md files are already in your context/);
+        assert.match(child.messagesText, /read REVIEW_GUIDELINES\.md yourself/);
         assert.doesNotMatch(child.messagesText, /Focus on the new spawn parameter handling/);
         // Read-only allowlist is enforced at declaration time, not just by the prompt.
         for (const name of ["read", "bash", "grep", "find", "ls", "agent_update", "agent_pause"])

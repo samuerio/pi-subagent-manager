@@ -33,8 +33,9 @@ level of its subtree. A work tool the main session never activated stays absent.
   so browser end-to-end tests run through its own `bash` instead of needing a second agent. No
   built-in agent delegates: only `/root` orchestrates, and a `task` child is the deepest level a
   spawn can reach. It is also the only agent that receives the project's context
-  files (`AGENTS.md` and friends) in its system prompt; every other agent starts without them and
-  reads the rule files itself.
+  spawn can reach. It receives the project's context files (`AGENTS.md` and friends) in its system
+  prompt, as do `reviewer` and `simplifier`; `finder`, `oracle` and `librarian` start without them
+  and read the rule files themselves when a task needs them.
 - **`finder`** searches. It returns file paths with line ranges instead of essays, and is designed for
   many parallel calls and a handful of turns.
 - **`oracle`** advises on design and architecture, plans implementations, and takes on hard
@@ -50,15 +51,17 @@ level of its subtree. A work tool the main session never activated stays absent.
   `efficiency`, `altitude`, `conventions`) that narrows one child to a single lens: omit it for
   the combined pass, or spawn one child per angle, for full coverage. The `conventions`
   lens is the odd one out: it is not a cleanup check but a rule check, reporting lines that
-  break a rule `AGENTS.md` or `REVIEW_GUIDELINES.md` states, quoting the rule, the line and the
-  file it came from. It reads `AGENTS.md` and `REVIEW_GUIDELINES.md` itself, and runs a single
+  break a rule an `AGENTS.md` states, quoting the rule, the line and the file it came from. It
+  reads `AGENTS.md` and `REVIEW_GUIDELINES.md` itself, and runs a single
   read-only pass that treats zero findings as a valid outcome. It never edits files and never
   mutates git state, so it can run alongside `reviewer_spawn` on the same target; whoever applies
   the findings (the parent or a `task` child) runs the project's tests.
+  Its report is written in Chinese, with the category tags left in English.
 - **`reviewer`** reviews a change against a fixed rubric and returns prioritized findings with a
   verdict. It resolves the diff itself: its typed `target` is one of
   `working-tree`, `branch`, `commit`, `paths` (plus `targetRef`), and the prompt tells it to read
-  project instructions and to keep its whole report in the final message.
+  project instructions and to keep its whole report in the final message. Its report is written in
+  Chinese, with the priority tags and the verdict values left in English.
 
 `agent_update` and `agent_pause` are in every allowlist. They let a child report progress without
 ending its task, or stop at a turn boundary while keeping its session for a later `agent_steer`.
@@ -92,8 +95,9 @@ easier to review than a cascade of `.md` and `.yml` layers. Practical changes:
 - **Different model per agent:** put the agent in its own role in `modes.json` instead of reusing
   `subagents`.
 - **Project context files:** `contextFiles: true` loads the project's `AGENTS.md` files into
-  that child's system prompt. Only `task` sets it; leave it off for an agent that reads the rule
-  files itself, which is fresher. Fork threads ignore it either way (see
+  that child's system prompt. `task`, `reviewer` and `simplifier` set it: the worker writes code
+  and both reviewers judge it against those rules. Leave it off for an agent that only reads the
+  rule files itself, which is fresher. Fork threads ignore it either way (see
   [threads](threads.md#context)).
 
 ## Nerd Font icons

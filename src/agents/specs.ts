@@ -295,7 +295,7 @@ Run git with \`bash\`. The caller has not gathered the diff, and relative paths 
 
 ## 3. Read project instructions
 
-Your context is isolated: AGENTS.md, CLAUDE.md and skills are not preloaded. Read \`AGENTS.md\` and \`CLAUDE.md\` from the repository root when they exist, then look for \`REVIEW_GUIDELINES.md\` beside the nearest ancestor \`.pi\` directory and at the repository root. Project instructions override the general guidelines above.
+The project's own \`AGENTS.md\` files are already in your context, and they override the general rules here. They describe this process's checkout, so check that the reviewed files still sit under the same rules: when the target names another worktree, read \`AGENTS.md\` from the repository root and from the ancestors of the files you review. Look for \`REVIEW_GUIDELINES.md\` beside the nearest ancestor \`.pi\` directory and at the repository root.
 
 ## 4. Review
 
@@ -304,7 +304,7 @@ Judge only what the resolved change introduced. Read surrounding code when a fin
 ## 5. Reply contract
 
 - Only your last message is handed back to the caller. Everything before it, including tool output, is dropped.
-- Put the whole report in that final message: the verdict line, every finding, then the callouts section.
+- Put the whole report in that final message: the verdict line, every finding, and the callouts section.
 - Once you start writing the report, call no tools at all, \`agent_update\` included: a later tool call would replace the findings as the handback.
 - Never modify the working tree. No file edits, no shell redirection into files, no \`git checkout\`, \`git switch\`, \`git restore\` or \`git stash\`.
 
@@ -326,7 +326,7 @@ Spawns a reviewer that resolves the target itself. You choose only what to revie
 - \`target: commit\` + \`targetRef: abc1234\` for one commit
 - \`target: paths\` + \`targetRef: src/orch,docs/\` for a snapshot review
 
-The reviewer reads the repo itself, so there is no prose channel: do not describe the change, paste diffs, or state that it is correct or verified. \`description\` is a UI label the reviewer never sees. Findings carry [P0]-[P3] tags and the final message opens with a verdict, so read it instead of steering. Use this for a findings-based review of a change (diff or snapshot); oracle_spawn for design and planning questions; task_spawn when fixes are also needed.`;
+The reviewer reads the repo itself, so there is no prose channel: do not describe the change, paste diffs, or state that it is correct or verified. \`description\` is a UI label the reviewer never sees. Findings carry [P0]-[P3] tags and the final message carries a verdict, so read it instead of steering. Use this for a findings-based review of a change (diff or snapshot); oracle_spawn for design and planning questions; task_spawn when fixes are also needed.`;
 
 /**
  * Shared search surface for every non-worker agent. File-tool writability is
@@ -374,9 +374,11 @@ export const AGENT_SPECS: readonly AgentSpec[] = [
     // Browser automation is inherited by name from the main session instead of being
     // shipped with the package, so one installed copy serves both.
     skills: ["playwright-cli"],
-    // The only spec that writes code, so the project's own AGENTS.md files are
-    // worth loading before the child reads anything. Every other agent reads
-    // them itself, at the point where it acts on them.
+    // The spec that writes code, so the project's own AGENTS.md files are worth
+    // loading before the child reads anything. The reviewer and simplifier opt
+    // in as well: their rules shape findings, and the caller's checkout is what
+    // most reviews concern. finder, oracle and librarian read rules themselves,
+    // at the point where they act on them, if they act on them at all.
     contextFiles: true,
   },
   {
@@ -422,6 +424,10 @@ export const AGENT_SPECS: readonly AgentSpec[] = [
     color: "syntaxKeyword",
     icon: "\u{f0d0}",
     tools: [...READ_ONLY_TOOLS],
+    // Rule files shape findings, so they arrive preloaded like the reviewer's;
+    // the prompt still tells the child to quote the file as it stands, because
+    // the injection is a snapshot of this process's checkout.
+    contextFiles: true,
   },
   {
     name: "reviewer",
@@ -435,6 +441,10 @@ export const AGENT_SPECS: readonly AgentSpec[] = [
     color: "toolDiffAdded",
     icon: "\u{f00c}",
     tools: [...READ_ONLY_TOOLS],
+    // Upstream's model is injection plus self-discovery: the preloaded copy is
+    // this process's checkout, and step 3 tells the child to verify it against
+    // the reviewed files instead of trusting it blindly.
+    contextFiles: true,
   },
 ];
 

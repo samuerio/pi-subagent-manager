@@ -61,7 +61,7 @@ test(
         assert.match(child.system, /# Review Guidelines \(single angle\)/);
         assert.match(
           child.system,
-          /> ANGLE: new code re-implements something the codebase already has/,
+          /> ANGLE: Flag new code that re-implements something the codebase already has/,
         );
         assert.match(child.system, /### \[Reuse\] Concise actionable title/);
         assert.match(child.system, /No actionable findings\./);
@@ -93,7 +93,7 @@ test(
         assert.ok(ruleChild, "the conventions session ran");
         assert.match(
           ruleChild.system,
-          /> ANGLE: the reviewed code breaks a rule stated in AGENTS\.md or REVIEW_GUIDELINES\.md/,
+          /> ANGLE: Find the AGENTS\.md files that govern the changed code/,
         );
         assert.match(ruleChild.system, /### \[Conventions\] Concise actionable title/);
         assert.match(ruleChild.system, /No actionable findings\./);

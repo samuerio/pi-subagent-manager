@@ -9,7 +9,11 @@ import {
   spawnToolName,
   spawnToolNames,
 } from "../src/agents/specs.ts";
-import { SIMPLIFIER_ANGLES, type SimplifierAngle } from "../src/agents/simplifier/rubric.ts";
+import {
+  ANGLE_DEFINITIONS,
+  SIMPLIFIER_ANGLES,
+  type SimplifierAngle,
+} from "../src/agents/simplifier/rubric.ts";
 import { AGENT_COLORS } from "../src/prefs/colors.ts";
 import { agentTools } from "../src/orch/tools.ts";
 
@@ -146,8 +150,9 @@ test("guardrails and reply contract match how the manager runs a child", () => {
   // The reviewer targets are pull-request shaped or session shaped; neither exists here.
   assert.doesNotMatch(prompt, /current session/);
   assert.doesNotMatch(prompt, /pr:</);
-  // Language is the caller's, not the package author's.
-  assert.doesNotMatch(prompt, /in chinese/i);
+  // The taste pass carries no language directive at all; the angle pass owns
+  // the one both review children share, so a report never mixes languages.
+  assert.doesNotMatch(prompt, /[Aa]nswer in|[Rr]esponse in/);
 });
 
 test("the rubric keeps the authored taste sections near-verbatim", () => {
@@ -175,21 +180,25 @@ test("the simplifier selects its system prompt by angle", () => {
   // [Reuse] findings are comparable across callers.
   const markers: Record<SimplifierAngle, readonly string[]> = {
     reuse: [
+      "Flag new code that re-implements something the codebase already has",
       "name the existing helper to call instead",
-      "report it only when that helper's semantics match",
     ],
-    simplification: ["Name the simpler form that does the same job"],
+    simplification: [
+      "Flag unnecessary complexity the diff adds",
+      "Name the simpler form that does the same job",
+    ],
     efficiency: [
+      "Flag wasted work the diff introduces",
       "Name the cheaper alternative",
-      "(a memory leak when the captured scope holds large values)",
-      "prefer an object that captures only the fields it needs",
+      "(a memory leak when that scope holds large values)",
+      "prefer a class/struct that copies only the fields it needs",
     ],
     altitude: [
-      "Prefer the simpler, more general change",
+      "Check that each change fixes the root cause at the right depth",
+      "prefer the simpler, more general change",
       "over adding special cases",
-      "unsolicited architecture review is out of scope",
     ],
-    conventions: ["spirit of the doc"],
+    conventions: ["Find the AGENTS.md files that govern the changed code", "spirit of the doc"],
   };
   const tags = {
     reuse: "Reuse",
@@ -202,7 +211,12 @@ test("the simplifier selects its system prompt by angle", () => {
     const prompt = select({ target: "working-tree", angle });
     assert.match(prompt, /^# Simplifier Procedure\n/);
     assert.match(prompt, /# Review Guidelines \(single angle\)/);
-    const angleLine = prompt.split("\n").find((line) => line.startsWith("> ANGLE: ")) ?? "";
+    // The angle block runs from the descriptor to the exclusivity sentence; a
+    // multi-paragraph definition (conventions) spans blank lines inside it.
+    const angleBlock = prompt.slice(
+      prompt.indexOf("> ANGLE: "),
+      prompt.indexOf("Every finding must sit inside this angle"),
+    );
     // The cleanup lenses read the rule files to vet their recommended fixes and
     // must not re-report rule violations; the conventions lens is the one that
     // owns violations, so the fence would be false there.
@@ -219,9 +233,9 @@ test("the simplifier selects its system prompt by angle", () => {
     assert.ok(prompt.length < 12000, `${angle}: ${prompt.length}`);
     for (const other of SIMPLIFIER_ANGLES)
       for (const fragment of markers[other]) {
-        // Owned fragments sit on the angle line, and no angle prompt may carry
-        // another angle's text anywhere.
-        assert.equal(angleLine.includes(fragment), other === angle, `${other} in ${angle}`);
+        // Owned fragments sit inside the angle block, and no angle prompt may
+        // carry another angle's text anywhere.
+        assert.equal(angleBlock.includes(fragment), other === angle, `${other} in ${angle}`);
         assert.equal(prompt.includes(fragment), other === angle, `${other} leaked into ${angle}`);
       }
   }
@@ -229,38 +243,72 @@ test("the simplifier selects its system prompt by angle", () => {
   assert.throws(() => select({ target: "working-tree", angle: "style" }), /angle must be one of/);
 });
 
-test("the angle definitions keep the fragments the port restored", () => {
-  const select = simplifier.composeSystemPrompt!;
-  // The restored fragments were missing from an earlier port of Claude Code's
-  // /simplify angle blocks; the markers map in the selection test owns and
-  // leak-checks them. The negatives below guard against a specific wrong
-  // restoration: the upstream class/struct spelling, and a second copy of the
-  // anchor clause the "Stay inside the target" guardrail already covers.
-  const efficiency = select({ target: "working-tree", angle: "efficiency" });
-  assert.ok(!efficiency.includes("class/struct"));
-  const altitude = select({ target: "working-tree", angle: "altitude" });
-  assert.ok(!altitude.includes("anchored to code the diff touched"));
-});
+/**
+ * Claude Code upstream, verbatim, with only two edits applied.
+ *
+ * Cleanup angles: the /simplify skill's angle blocks, ccVersion 2.1.154 (edited
+ * 2.1.216), rendered text from
+ * https://raw.githubusercontent.com/asgeirtj/system_prompts_leaks/main/Anthropic/claude-code/skills/simplify/SKILL.md
+ *
+ * Conventions: skill-code-review-conventions-dimension.md, ccVersion 2.1.329,
+ * from
+ * https://raw.githubusercontent.com/Piebald-AI/claude-code-system-prompts/main/system-prompts/skill-code-review-conventions-dimension.md
+ *
+ * D1 (all five): CLAUDE.md -> AGENTS.md, CLAUDE.local.md -> AGENTS.override.md,
+ *    ~/.claude/CLAUDE.md -> ~/.pi/agent/AGENTS.md. Upstream's per-directory
+ *    shadowing rule is kept: pi's loader also picks one file per directory,
+ *    with the same precedence.
+ * D2 (conventions): "return nothing for this angle" -> "report no findings for
+ *    this angle". Each angle child is its own process, so the parent can tell
+ *    "nothing found" from "the child died" only by an exact sentinel; upstream
+ *    orchestrates in-process, where an empty return is self-evident.
+ *
+ * Editing these strings changes the contract; it is not a wording refinement.
+ */
+const UPSTREAM_ANGLE_TEXT: Record<SimplifierAngle, string> = {
+  reuse:
+    "Flag new code that re-implements something the codebase already has — Grep shared/utility modules and files adjacent to the change, and name the existing helper to call instead.",
+  simplification:
+    "Flag unnecessary complexity the diff adds: redundant or derivable state, copy-paste with slight variation, deep nesting, dead code left behind. Name the simpler form that does the same job.",
+  efficiency:
+    "Flag wasted work the diff introduces: redundant computation or repeated I/O, independent operations run sequentially, blocking work added to startup or hot paths. Also flag long-lived objects built from closures or captured environments — they keep the entire enclosing scope alive for the object's lifetime (a memory leak when that scope holds large values); prefer a class/struct that copies only the fields it needs. Name the cheaper alternative.",
+  altitude:
+    "Check that each change fixes the root cause at the right depth rather than patching a symptom with a fragile bandaid. Special cases layered on shared infrastructure are a sign the fix isn't deep enough — prefer the simpler, more general change to the underlying mechanism over adding special cases, and name that change.",
+  conventions:
+    "Find the AGENTS.md files that govern the changed code: the repo-root AGENTS.md, plus any AGENTS.md or AGENTS.override.md in a directory that is an ancestor of a changed file (a directory's AGENTS.md only applies to files at or below it). Search for them in a command of its own, not on the `git diff` line, with every pattern quoted. Read each one that exists. The user-level ~/.pi/agent/AGENTS.md governs too, but take it only from your context, where the session puts it if it exists: if it isn't shown there, skip it, and never search for it, list it or read it. Then check the diff for clear violations of the rules these files state.\n\nOnly flag a violation when you can quote the exact rule and the exact line that breaks it — no style preferences, no vague \"spirit of the doc\" inferences. In the finding, name the AGENTS.md path and quote the rule so the report can cite it. If no AGENTS.md applies, report no findings for this angle.",
+};
 
+test("every angle body stays verbatim upstream text", () => {
+  for (const angle of SIMPLIFIER_ANGLES)
+    assert.equal(ANGLE_DEFINITIONS[angle], UPSTREAM_ANGLE_TEXT[angle], angle);
+});
 test("the conventions angle reads this package's rule files, never CLAUDE.md", () => {
   const prompt = simplifier.composeSystemPrompt!({ target: "working-tree", angle: "conventions" });
   // The lens contract: a rule the reviewed code breaks or makes untrue.
-  assert.match(prompt, /> ANGLE: the reviewed code breaks a rule stated in AGENTS\.md/);
-  // The staleness half: a diff can make a rule false rather than break it.
-  assert.match(prompt, /or makes a line in one of them out of date/);
+  assert.match(prompt, /> ANGLE: Find the AGENTS\.md files that govern the changed code/);
+  // D1: upstream's per-directory files, renamed to this package's.
+  assert.match(prompt, /any AGENTS\.md or AGENTS\.override\.md/);
+  assert.match(prompt, /~\/\.pi\/agent\/AGENTS\.md/);
   // The evidence grammar and the silence rule, which are what keep this angle
   // from becoming a taste pass.
-  assert.match(prompt, /Quote the exact rule and the exact line that breaks it/);
-  assert.match(prompt, /no style preferences and no 'spirit of the doc' inferences/);
+  assert.match(prompt, /quote the exact rule and the exact line that breaks it/);
+  assert.match(prompt, /no style preferences, no vague "spirit of the doc" inferences/);
   // Discovery lives in the shared procedure, so every angle gets it: root,
   // ancestors, and subtree governance.
   assert.match(prompt, /in the ancestor directories of the files you review/);
   assert.match(prompt, /each file governs only code at or below its own directory/);
   // The empty case belongs to the reply contract's mandated line; the lens must
-  // not restate it, and no later section may contradict it.
+  // not contradict it, which is why D2 rewrote upstream's "return nothing".
   assert.match(prompt, /No actionable findings\./);
   assert.doesNotMatch(prompt, /return nothing/);
   // The upstream spelling is CLAUDE.md; this package's rules live in AGENTS.md,
   // so the documented-file name must not come back.
   assert.doesNotMatch(prompt, /CLAUDE\.md/);
+  // The global file has exactly one governing instruction: the angle's "take it
+  // only from your context, never search or read it". A shared "never trust a
+  // preloaded copy, read it yourself" would contradict that about the same file,
+  // and the two outcomes it allows are both wrong: a disk read breaks the angle,
+  // and an over-generalised distrust drops the global rules silently.
+  assert.match(prompt, /take it only from your context/);
+  assert.doesNotMatch(prompt, /Never trust a preloaded or inherited copy/);
 });

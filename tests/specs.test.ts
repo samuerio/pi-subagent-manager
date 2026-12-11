@@ -169,13 +169,15 @@ test("nothing ships a skill; the worker and the librarian inherit theirs by name
   assert.deepEqual(shipped, []);
 });
 
-test("only the worker opts into the project's context files", () => {
-  // The rest read the rule files themselves, at the point where they act on
-  // them, which beats a snapshot taken when the parent started.
+test("the worker and both review agents opt into the project's context files", () => {
+  // The worker writes code; the reviewer and simplifier judge it against the
+  // rules, and the caller's checkout is what most reviews concern. The rest
+  // read the rule files themselves, at the point where they act on them, which
+  // beats a snapshot taken when the parent started.
   const inheriting = AGENT_SPECS.filter((spec) => spec.contextFiles === true);
   assert.deepEqual(
     inheriting.map((spec) => spec.name),
-    ["task"],
+    ["task", "simplifier", "reviewer"],
   );
 });
 

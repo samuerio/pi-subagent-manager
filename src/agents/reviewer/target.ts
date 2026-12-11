@@ -63,6 +63,6 @@ export function composeReviewerTask(params: { target: string; targetRef?: string
     targets: REVIEWER_TARGETS,
     focus: REVIEWER_FOCUS,
     instruction:
-      "Read AGENTS.md / CLAUDE.md / REVIEW_GUIDELINES.md yourself; resolve the change from git; do not ask for context.",
+      "The project's AGENTS.md files are already in your context; read REVIEW_GUIDELINES.md yourself; resolve the change from git; do not ask for context.",
   });
 }

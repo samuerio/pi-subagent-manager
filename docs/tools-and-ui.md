@@ -103,15 +103,14 @@ the findings runs the project's tests.
 Optional `angle` narrows one child to a single lens: `reuse`, `simplification`, `efficiency`,
 `altitude` or `conventions`. Omit it for the combined pass; for full coverage spawn one child per
 angle, in one message, because the combined pass is known to under-sweep the reuse lens.
-`conventions` is not a cleanup check: it reports lines that break a rule `AGENTS.md` or
-`REVIEW_GUIDELINES.md` states, quoting the rule, the line and the file it came from.
+`conventions` is not a cleanup check: it reports lines that break a rule an `AGENTS.md` states,
+quoting the rule, the line and the file it came from.
 
 See [built-in agents](default-agents.md#the-six-agents) for the rubric behind it.
 
 The reviewer stays read-only by instruction (the allowlist still carries bash, so read-only is
-prompt-enforced), keeps its whole report in its final message, and opens that message with
-`Verdict: correct` or `Verdict: needs attention`. When two targets stay plausible it pauses and
-asks rather than guessing.
+prompt-enforced) and keeps its whole report, verdict included, in its final message. When two
+targets stay plausible it pauses and asks rather than guessing.
 See [built-in agents](default-agents.md#the-six-agents) for the rubric behind it.
 
 Child progress and completion notifications are retained in the main agent's context without adding visible chat messages. When a detached (`wait: false`) agent completes, fails or is stopped, the main agent receives a message event that starts a new turn if it is idle (or right after its current turn settles), so it never has to poll. Progress updates and foreground results do not start a turn. The opt-in **[lab] Final Recap** setting changes this: completion messages for async agents are recorded without waking the main agent, and once **all outstanding async agents have reported**, one recap turn summarizes them. Enabling it uses more tokens and context. Use the Agents widget, `/agents tree`, or `agent_output` to inspect child status and answers. With the opt-in **[lab] Housekeeping model**, `/agents tree` shows a model-written one-line summary of each running agent's current work in place of its raw tool-call line (see [settings](settings.md#lab-housekeeping-model-housekeepingenabled-housekeepingmodel)).

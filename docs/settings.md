@@ -265,7 +265,8 @@ the field, so it triggers nothing.
 - `contextFiles: true` makes a fresh root load the project's `AGENTS.md` files into its system prompt.
   It is not the parent's copy: the child's own loader resolves them from the project directory, so a
   main session started with `-nc` still leaves an opted-in child holding the rules files. Off by
-  default, and only `task` turns it on. Forks ignore it the same way skills are ignored.
+  default; `task`, `reviewer` and `simplifier` turn it on, because both reviewers judge code
+  against those rules. Forks ignore it the same way skills are ignored.
 
 ## Max Levels (`maxLevels`)
 
