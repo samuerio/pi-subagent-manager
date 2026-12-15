@@ -232,15 +232,28 @@ export function createDriverFactory(
         kind: "diagnostic",
         diagnostic: { level, source: options.path, message },
       });
+    /**
+     * Per-spec resources cannot reach a fork: it replays the parent's captured request
+     * bytes, so the tool declaration block is the parent's and the system prompt is the
+     * parent's. Resolving one of these settings anyway would either contradict the
+     * replayed prefix or describe a section that never reaches the wire, so a fork
+     * resolves them off and reports the request it dropped. One entry point for the
+     * rule: all three fields share an off value of `false`, so only the diagnostic
+     * text differs.
+     */
+    const forkIgnored = <T>(value: T, off: T, message: string): T => {
+      if (!options.fork) return value;
+      if (value !== off) note(message);
+      return off;
+    };
     // Tool policy is a startup snapshot; retained live sessions keep their selected set.
     // Forks force it off: extension tools would break the byte-identical declaration set.
     const rawExtensionSelection = getSubagentExtensions();
-    const extensionSelection = options.fork ? false : rawExtensionSelection;
-    if (options.fork && rawExtensionSelection !== false) {
-      note(
-        "subagent extension selection is ignored on fork threads (declared tools must mirror the parent byte-for-byte)",
-      );
-    }
+    const extensionSelection = forkIgnored(
+      rawExtensionSelection,
+      false,
+      "subagent extension selection is ignored on fork threads (declared tools must mirror the parent byte-for-byte)",
+    );
     const rootId = ctx.sessionManager.getSessionId();
     if (!/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(rootId))
       throw new Error("Unsafe root session id for subagent storage");
@@ -505,18 +518,17 @@ export function createDriverFactory(
       extensionSelection === false ||
       (Array.isArray(extensionSelection) && !extensionSelection.length)
     );
-    // A fork replays the parent's captured system bytes, so the skill section cannot
-    // change; skip both the inheritance and the discovery that would feed it.
     const rawSkillSelection = options.type.skills;
     const rawSkillRequested =
       rawSkillSelection === true ||
       (Array.isArray(rawSkillSelection) && rawSkillSelection.length > 0);
-    const skillsRequested = !options.fork && rawSkillRequested;
-    if (options.fork && rawSkillRequested) {
-      note(
-        "skills is ignored on fork threads (a fork replays the parent's system prompt, which carries no skill section)",
-      );
-    }
+    // A fork replays the parent's captured system bytes, so the skill section cannot
+    // change; skip both the inheritance and the discovery that would feed it.
+    const skillsRequested = forkIgnored(
+      rawSkillRequested,
+      false,
+      "skills is ignored on fork threads (a fork replays the parent's system prompt, which carries no skill section)",
+    );
     const discovered =
       extensionsRequested || skillsRequested
         ? await discoverSubagentResources({ cwd: ctx.cwd, agentDir, projectTrusted })
@@ -606,6 +618,13 @@ export function createDriverFactory(
       getModel: () => session?.model,
       getThinkingLevel: () => session?.thinkingLevel ?? "off",
     });
+    // Same rule as extensions and skills: the replayed system prompt is the parent's,
+    // so this child's loader-composed rules section never reaches the wire.
+    const contextFilesEnabled = forkIgnored(
+      options.type.contextFiles ?? false,
+      false,
+      "contextFiles is ignored on fork threads (a fork replays the parent's system prompt, which already carries the rules files it loaded)",
+    );
     const loader = new DefaultResourceLoader({
       eventBus: childEvents,
       cwd: ctx.cwd,
@@ -644,7 +663,7 @@ export function createDriverFactory(
       additionalSkillPaths: [...inheritedSkills.paths],
       noPromptTemplates: true,
       // Opt-in per spec, resolved by this child's loader; see AgentSpec.contextFiles.
-      noContextFiles: !(options.type.contextFiles ?? false),
+      noContextFiles: !contextFilesEnabled,
       noThemes: true,
       systemPrompt: [
         options.type.systemPrompt,

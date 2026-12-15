@@ -197,6 +197,15 @@ const AMBIGUOUS = `## When the target stays ambiguous
 
 If the target leaves two plausible scopes, call \`agent_pause\` with one precise question. Reviewing the wrong files produces irrelevant findings.`;
 
+/**
+ * One language for every report this agent hands back, appended as the last line
+ * of both prompts rather than carried by the shared procedure: the angle pass
+ * appends its lens after the procedure, so only a tail keeps the two variants
+ * telling the model the same thing in the same place. The tag exemption is the
+ * agent's own vocabulary, which stays comparable across callers.
+ */
+const REPLY_LANGUAGE = "Answer in Chinese; keep the category tags in English.";
+
 /** The taste pass's reply format: the seven-category vocabulary and its own fallback line. */
 const TASTE_FORMAT = `### [Category] Concise actionable title
 
@@ -331,7 +340,7 @@ The procedure above owns the run: resolve the target, verify every candidate aga
 
 Do not modify code. Report findings only.`;
 
-export const SIMPLIFIER_SYSTEM_PROMPT = `${SIMPLIFIER_PROCEDURE}\n\n---\n\n${SIMPLIFIER_RUBRIC}`;
+export const SIMPLIFIER_SYSTEM_PROMPT = `${SIMPLIFIER_PROCEDURE}\n\n---\n\n${SIMPLIFIER_RUBRIC}\n\n${REPLY_LANGUAGE}`;
 
 /**
  * The single-angle prompt: the same procedure sections (so both variants
@@ -356,8 +365,6 @@ Work exactly one angle this run:
 
 Every finding must sit inside this angle. Real issues outside it stay unreported: the caller runs one child per angle, so out-of-angle findings duplicate another child's work.${ruleFence}
 
-The ${tag} lens narrows the guardrails, not weakens them: behavior preservation, read-only scope and the six-field format all still apply.
-
-Answer in Chinese; keep the category tags in English.`;
-  return `${procedure}\n\n---\n\n${guidelines}`;
+The ${tag} lens narrows the guardrails, not weakens them: behavior preservation, read-only scope and the six-field format all still apply.`;
+  return `${procedure}\n\n---\n\n${guidelines}\n\n${REPLY_LANGUAGE}`;
 }

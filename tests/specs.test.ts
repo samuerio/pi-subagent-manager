@@ -5,9 +5,12 @@ import {
   getAgentSpec,
   listAgentSpecs,
   orchestratorTools,
+  resetAgentSpecs,
   resolveAgentTools,
+  setAgentSpecs,
   specToolPolicy,
   spawnToolName,
+  spawnToolNames,
   toolSelection,
   toolSurface,
 } from "../src/agents/specs.ts";
@@ -142,6 +145,35 @@ test("no agent delegates; every agent reports progress and pauses", () => {
       for (const control of [...spawnVerbs, ...orchestratorTools([])])
         assert.ok(policy.disallowed.includes(control), `${spec.name}: ${control}`);
     }
+  }
+});
+
+test("task's subtraction follows the roster setAgentSpecs installs", () => {
+  // `task`'s `disallowedTools` is a getter, not a shipped constant: an embedder
+  // that installs its own table gets its own spawn verbs subtracted too, which is
+  // the promise docs/default-agents.md makes.
+  const custom = {
+    name: "custom",
+    description: "custom test agent",
+    systemPrompt: "child prompt",
+    tools: [],
+    role: "subagents" as const,
+  };
+  try {
+    setAgentSpecs([...AGENT_SPECS, custom]);
+    const subtracted = getAgentSpec("task").disallowedTools ?? [];
+    // The shipped six plus the installed one, in the live roster's order.
+    assert.deepEqual(subtracted, [
+      ...spawnToolNames(),
+      "agent_wait",
+      "agent_status",
+      "agent_output",
+      "agent_steer",
+      "agent_stop",
+    ]);
+    assert.ok(subtracted.includes("custom_spawn"));
+  } finally {
+    resetAgentSpecs();
   }
 });
 

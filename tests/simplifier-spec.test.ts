@@ -150,9 +150,12 @@ test("guardrails and reply contract match how the manager runs a child", () => {
   // The reviewer targets are pull-request shaped or session shaped; neither exists here.
   assert.doesNotMatch(prompt, /current session/);
   assert.doesNotMatch(prompt, /pr:</);
-  // The taste pass carries no language directive at all; the angle pass owns
-  // the one both review children share, so a report never mixes languages.
-  assert.doesNotMatch(prompt, /[Aa]nswer in|[Rr]esponse in/);
+  // One language for every report this agent hands back, and exactly one copy of
+  // the rule: it is the prompt's last line, which is also where every angle pass
+  // puts it, so a caller never has to ask for a language.
+  assert.match(prompt, /Answer in Chinese; keep the category tags in English\.$/);
+  assert.equal(prompt.match(/Answer in Chinese/g)?.length, 1, "one copy of the language rule");
+  assert.doesNotMatch(prompt, /[Rr]esponse in/);
 });
 
 test("the rubric keeps the authored taste sections near-verbatim", () => {
@@ -230,6 +233,10 @@ test("the simplifier selects its system prompt by angle", () => {
     assert.match(prompt, /No actionable findings\./);
     assert.doesNotMatch(prompt, /No actionable simplification findings\./);
     assert.doesNotMatch(prompt, /# Simplification Guidelines/);
+    // The same single copy every variant ends with, so the two prompts never
+    // disagree about the language of the report.
+    assert.match(prompt, /Answer in Chinese; keep the category tags in English\.$/);
+    assert.equal(prompt.match(/Answer in Chinese/g)?.length, 1, `${angle}: one copy`);
     assert.ok(prompt.length < 12000, `${angle}: ${prompt.length}`);
     for (const other of SIMPLIFIER_ANGLES)
       for (const fragment of markers[other]) {

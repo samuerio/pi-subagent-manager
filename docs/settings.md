@@ -266,7 +266,8 @@ the field, so it triggers nothing.
   It is not the parent's copy: the child's own loader resolves them from the project directory, so a
   main session started with `-nc` still leaves an opted-in child holding the rules files. Off by
   default; `task`, `reviewer` and `simplifier` turn it on, because both reviewers judge code
-  against those rules. Forks ignore it the same way skills are ignored.
+  against those rules. Forks ignore it the same way skills are ignored, and say so with a
+  diagnostic.
 
 ## Max Levels (`maxLevels`)
 

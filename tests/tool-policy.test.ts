@@ -86,6 +86,15 @@ test("a blacklist describes the same set as a whitelist, so writing both keeps o
     }),
     ["read", "grep"],
   );
+  // The retired list contributes no order either: with the direction settled by the
+  // blacklist, candidates come from the pool, which is what decides the sequence.
+  assert.deepEqual(
+    resolveAgentTools(policy({ tools: ["grep", "read"], disallowedTools: ["bash"] }), {
+      pool: ["read", "bash", "grep"],
+      available: ["read", "bash", "grep"],
+    }),
+    ["read", "grep"],
+  );
 });
 
 test("policyAllows is the single membership rule the resolver and fork tail share", () => {

@@ -7,7 +7,7 @@ import {
 } from "./simplifier/target.ts";
 import { SIMPLIFIER_ANGLES, SIMPLIFIER_SYSTEM_PROMPT } from "./simplifier/rubric.ts";
 import { BRANCH_RESOLVE_RECIPE } from "./targets.ts";
-import { AGENT_SPEC_NAMES, type AgentSpec, type AgentSpecName } from "../types.ts";
+import { type AgentSpec, type AgentSpecName } from "../types.ts";
 
 /**
  * Built-in agent specs. This file is the single source of truth for what a
@@ -367,10 +367,14 @@ export const AGENT_SPECS: readonly AgentSpec[] = [
     // are bound to the caller's path, and a worker that could delegate would no
     // longer be the deepest level of its own subtree.
     //
-    // The list is the SHIPPED roster: `AGENT_SPEC_NAMES` is a constant, so an
-    // embedder that installs its own table through `setAgentSpecs` must add those
-    // spawn verbs to this subtraction itself.
-    disallowedTools: [...orchestratorTools(AGENT_SPEC_NAMES.map(spawnToolName))],
+    // Computed on read against the roster installed right now: `orchestratorTools`
+    // defaults to the live spawn verbs, so an agent added through `setAgentSpecs` is
+    // subtracted too instead of only the shipped six. A getter rather than a literal
+    // because a spec constant cannot call a function that reads module state during
+    // module initialization.
+    get disallowedTools(): string[] {
+      return orchestratorTools();
+    },
     // Browser automation is inherited by name from the main session instead of being
     // shipped with the package, so one installed copy serves both.
     skills: ["playwright-cli"],
@@ -502,9 +506,10 @@ export function spawnToolName(name: string): string {
  * calls a caller uses on its own children. A spec that must not delegate lists
  * these in `disallowedTools`.
  *
- * `spawnVerbs` defaults to the live roster; the built-in `task` entry passes the
- * shipped names instead, because a spec constant cannot depend on whatever
- * `setAgentSpecs` installs later.
+ * `spawnVerbs` defaults to the live roster, which is what the built-in `task` entry
+ * reads through its getter, so the subtraction follows whatever table is installed.
+ * A hand-written spec literal built before `setAgentSpecs` runs calls this with its
+ * own names instead, because the roster it will run under does not exist yet.
  */
 export function orchestratorTools(spawnVerbs: readonly string[] = spawnToolNames()): string[] {
   return [...spawnVerbs, "agent_wait", "agent_status", "agent_output", "agent_steer", "agent_stop"];
@@ -568,16 +573,16 @@ export function resolveAgentTools(
   // a spec list can carry.
   const resolved = new Set<string>();
   const pool = new Set(sets.pool);
-  if (toolSelection(policy) === "whitelist" && policy.listed !== true) {
-    // Spec order, restricted to what the main session actually exposes.
-    for (const name of policy.listed) if (pool.has(name) && available.has(name)) resolved.add(name);
-  } else {
-    // Either the whitelist contains everything, or a blacklist starts from the whole
-    // set. An active-but-hidden root name has no definition to declare, so
-    // availability still decides even though the pool is the base.
-    for (const name of sets.pool)
-      if (available.has(name) && policyAllows(policy, name)) resolved.add(name);
-  }
+  // The candidate sequence, and the only thing the selection mode changes: an
+  // enumerable whitelist names its members in its own order, while `tools: true` and
+  // a blacklist start from the whole pool. Membership is the same rule either way:
+  // under a whitelist `policyAllows` already holds for every candidate, so one test
+  // covers both. An active-but-hidden root name has no definition to declare, so
+  // `available` still decides even when the pool is the base.
+  const candidates =
+    toolSelection(policy) === "whitelist" && policy.listed !== true ? policy.listed : sets.pool;
+  for (const name of candidates)
+    if (pool.has(name) && available.has(name) && policyAllows(policy, name)) resolved.add(name);
   return [...resolved];
 }
 

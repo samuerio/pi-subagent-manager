@@ -19,10 +19,11 @@ existing agent's history.
 | `simplifier` | `simplifier_spawn` | `subagents` | read, bash, grep, find, ls, progress/pause                                               |
 | `reviewer`   | `reviewer_spawn`   | `subagents` | read, bash, grep, find, ls, progress/pause                                               |
 
-`task` has no allowlist of its own: it writes only `disallowedTools`, so it starts from the tools the
-main session currently exposes and a newly installed extension or activated MCP server reaches it
-without editing the spec table. This build's builtins are always part of that pool, even when the
-main session's mode hides them.
+`task` has no allowlist of its own: it writes only `disallowedTools`, computed when it is read
+against the roster installed at that moment, so it starts from the tools the main session currently
+exposes and a newly installed extension or activated MCP server reaches it without editing the spec
+table. This build's builtins are always part of that pool, even when the main session's mode hides
+them.
 Everything the orchestrator owns (the spawn verbs plus `agent_wait`, `agent_steer`, `agent_status`,
 `agent_output`, `agent_stop`) is subtracted again, which is what keeps a `task` child the deepest
 level of its subtree. A work tool the main session never activated stays absent.
