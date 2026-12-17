@@ -63,7 +63,10 @@ test(
           child.system,
           /> ANGLE: Flag new code that re-implements something the codebase already has/,
         );
-        assert.match(child.system, /### \[Reuse\] Concise actionable title/);
+        assert.match(
+          child.system,
+          /### \[Reuse\] `relative\/path\/to\/file:line` Concise actionable title/,
+        );
         assert.match(child.system, /No actionable findings\./);
         assert.doesNotMatch(child.system, /# Simplification Guidelines/);
         assert.doesNotMatch(child.system, /No actionable simplification findings\./);
@@ -95,7 +98,10 @@ test(
           ruleChild.system,
           /> ANGLE: Find the AGENTS\.md files that govern the changed code/,
         );
-        assert.match(ruleChild.system, /### \[Conventions\] Concise actionable title/);
+        assert.match(
+          ruleChild.system,
+          /### \[Conventions\] `relative\/path\/to\/file:line` Concise actionable title/,
+        );
         assert.match(ruleChild.system, /No actionable findings\./);
         assert.doesNotMatch(ruleChild.system, /name the existing helper to call instead/);
         assert.doesNotMatch(ruleChild.system, /Name the simpler form that does the same job/);
@@ -171,7 +177,7 @@ test(
             angle: "style",
             wait: false,
           }),
-          /angle must be one of reuse, simplification, efficiency, altitude, conventions/,
+          /angle must be one of reuse, simplification, efficiency, altitude, conventions, comments/,
         );
         assert.deepEqual(errors, []);
         // Rejection happens in compose, before any thread state exists.

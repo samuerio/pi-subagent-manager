@@ -202,6 +202,11 @@ test("the simplifier selects its system prompt by angle", () => {
       "over adding special cases",
     ],
     conventions: ["Find the AGENTS.md files that govern the changed code", "spirit of the doc"],
+    comments: [
+      "a comment earns its place only through a keep clause",
+      "Keep clauses, nothing wider:",
+      "are scent, not conviction",
+    ],
   };
   const tags = {
     reuse: "Reuse",
@@ -209,6 +214,7 @@ test("the simplifier selects its system prompt by angle", () => {
     efficiency: "Efficiency",
     altitude: "Altitude",
     conventions: "Conventions",
+    comments: "Comments",
   } as const;
   for (const angle of SIMPLIFIER_ANGLES) {
     const prompt = select({ target: "working-tree", angle });
@@ -228,8 +234,15 @@ test("the simplifier selects its system prompt by angle", () => {
       angle !== "conventions",
       `${angle}: rule fence`,
     );
-    // The angle reply contract, not the taste one.
-    assert.match(prompt, new RegExp(`### \\[${tags[angle]}\\] Concise actionable title`));
+    // The angle reply contract, not the taste one: reviewer-style prose with
+    // the finding's own location first on the title line.
+    assert.match(
+      prompt,
+      new RegExp(
+        `### \\[${tags[angle]}\\] \`relative/path/to/file:line\` Concise actionable title`,
+      ),
+    );
+    assert.doesNotMatch(prompt, /- Concrete cost:|- Behavior preservation:/);
     assert.match(prompt, /No actionable findings\./);
     assert.doesNotMatch(prompt, /No actionable simplification findings\./);
     assert.doesNotMatch(prompt, /# Simplification Guidelines/);
@@ -246,6 +259,13 @@ test("the simplifier selects its system prompt by angle", () => {
         assert.equal(prompt.includes(fragment), other === angle, `${other} leaked into ${angle}`);
       }
   }
+  // The taste pass keeps the six-field skeleton; only the angle pass went
+  // prose, and the two never share a prompt.
+  const taste = select({ target: "working-tree" });
+  assert.match(taste, /- Concrete cost:/);
+  assert.match(taste, /- Behavior preservation:/);
+  assert.match(taste, /- Evidence:/);
+  assert.match(taste, /- Summary:/);
   // Garbage fails in the tool's voice before any child starts.
   assert.throws(() => select({ target: "working-tree", angle: "style" }), /angle must be one of/);
 });
@@ -272,7 +292,7 @@ test("the simplifier selects its system prompt by angle", () => {
  *
  * Editing these strings changes the contract; it is not a wording refinement.
  */
-const UPSTREAM_ANGLE_TEXT: Record<SimplifierAngle, string> = {
+const UPSTREAM_ANGLE_TEXT: Record<Exclude<SimplifierAngle, "comments">, string> = {
   reuse:
     "Flag new code that re-implements something the codebase already has — Grep shared/utility modules and files adjacent to the change, and name the existing helper to call instead.",
   simplification:
@@ -285,9 +305,53 @@ const UPSTREAM_ANGLE_TEXT: Record<SimplifierAngle, string> = {
     "Find the AGENTS.md files that govern the changed code: the repo-root AGENTS.md, plus any AGENTS.md or AGENTS.override.md in a directory that is an ancestor of a changed file (a directory's AGENTS.md only applies to files at or below it). Search for them in a command of its own, not on the `git diff` line, with every pattern quoted. Read each one that exists. The user-level ~/.pi/agent/AGENTS.md governs too, but take it only from your context, where the session puts it if it exists: if it isn't shown there, skip it, and never search for it, list it or read it. Then check the diff for clear violations of the rules these files state.\n\nOnly flag a violation when you can quote the exact rule and the exact line that breaks it — no style preferences, no vague \"spirit of the doc\" inferences. In the finding, name the AGENTS.md path and quote the rule so the report can cite it. If no AGENTS.md applies, report no findings for this angle.",
 };
 
-test("every angle body stays verbatim upstream text", () => {
-  for (const angle of SIMPLIFIER_ANGLES)
-    assert.equal(ANGLE_DEFINITIONS[angle], UPSTREAM_ANGLE_TEXT[angle], angle);
+test("every upstream angle body stays verbatim upstream text", () => {
+  const upstream = SIMPLIFIER_ANGLES.filter((angle) => angle !== "comments");
+  assert.equal(upstream.length, Object.keys(UPSTREAM_ANGLE_TEXT).length);
+  for (const angle of upstream)
+    assert.equal(
+      ANGLE_DEFINITIONS[angle],
+      UPSTREAM_ANGLE_TEXT[angle as keyof typeof UPSTREAM_ANGLE_TEXT],
+      angle,
+    );
+});
+
+/**
+ * The one authored angle, pinned here rather than upstream: poteto's pstack
+ * comment-sicko rubric, cut to this package's vocabulary (no quota, no
+ * rearchitecture escalation, no provenance clause). Editing the definition
+ * means editing this pin.
+ */
+const AUTHORED_COMMENT_TEXT = [
+  "The code is the explanation: a comment earns its place only through a keep clause, and when you are not sure a clause applies, the comment dies. A comment that fits no clause is a finding even when it sounds valuable.",
+  [
+    "Keep clauses, nothing wider:",
+    "- legal or license headers",
+    "- non-obvious behavior forced by an external dependency, platform, vendor or protocol this repository cannot reshape",
+    "- `prettier-ignore` or a lint suppression whose rule is faulty, pedantic or style-only",
+    "- doc comments that define a public API contract (the exported surface callers outside this repository code against)",
+    "- a pointer to an issue, RFC or spec for a constraint the code cannot express; the pointer only, never an explanation in prose",
+  ].join("\n"),
+  "A surprise in our own code is not a keep clause: report the comment and the smallest local rename, extraction or type change that makes the behavior self-evident. A rearchitecture is another lens's finding, not this one's.",
+  '"IMPORTANT", "do not remove", "too risky", "fine for now" and their long justifications are scent, not conviction. Read the nearby code first: a constraint no code, test or type backs is a finding.',
+  "Suppressions (`eslint-disable`, `@ts-ignore`, `@ts-expect-error`) are ruled on before the comment is: look the rule up, and when it guards real behavior, report the suppression and the smallest change to the symbol that removes the need for it.",
+  "Recommended fix: delete the comment. When it carried a constraint worth keeping, encode it as a type, assertion, constant name or test first, but only when that is cheap and local; suggest a repository-wide lint rule only when the same shape recurs. Behavior preservation: the behavior the comment described, which code, tests and types must keep carrying once it is gone.",
+].join("\n\n");
+
+test("the comments angle body is the authored text", () => {
+  assert.equal(ANGLE_DEFINITIONS.comments, AUTHORED_COMMENT_TEXT);
+});
+
+test("both passes carry one comment stance and no keep-the-why escape", () => {
+  const taste = simplifier.systemPrompt;
+  const angle = simplifier.composeSystemPrompt!({ target: "working-tree", angle: "comments" });
+  for (const prompt of [taste, angle]) {
+    assert.match(prompt, /a comment earns its place only through a keep clause/);
+    assert.match(prompt, /a lint suppression whose rule is faulty, pedantic or style-only/);
+    // The old taste-rubric escape hatch: a comment that explained "why" won
+    // over the delete stance, which is the contradiction this stance removes.
+    assert.doesNotMatch(prompt, /why-information/);
+  }
 });
 test("the conventions angle reads this package's rule files, never CLAUDE.md", () => {
   const prompt = simplifier.composeSystemPrompt!({ target: "working-tree", angle: "conventions" });

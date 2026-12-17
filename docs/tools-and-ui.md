@@ -92,19 +92,23 @@ four kinds as the reviewer, resolving the scope itself but never editing:
 | `paths` + `targetRef: src/orch,docs/`     | Those files or directories as they stand                       |
 
 No `pr` target exists: an unusable descriptor makes the simplifier pause and ask rather than
-fall back to the default. It runs one read-only pass, never mutates git state, and reports each
-finding with its location, a summary, evidence, concrete cost, a recommended fix, and the behavior
-the fix must preserve; zero findings is a valid outcome, stated as the exact line
+fall back to the default. It runs one read-only pass, never mutates git state, and makes every
+finding self-contained: its location, what it found and why it costs, and the smallest fix
+including any behavior that must survive it. The combined pass writes that as six fields
+(location, summary, evidence, concrete cost, recommended fix, behavior preservation); an angle
+child answers in reviewer-style prose, the location on the title line followed by why and the
+fix. Zero findings is a valid outcome, stated as the exact line
 `No actionable simplification findings.` on the combined pass and `No actionable findings.` on
 a single-angle pass. Because it is read-only like the reviewer, and both resolve `branch:<base>`
 through the same shared recipe, the two can run in parallel on the same target; whoever applies
 the findings runs the project's tests.
 
 Optional `angle` narrows one child to a single lens: `reuse`, `simplification`, `efficiency`,
-`altitude` or `conventions`. Omit it for the combined pass; for full coverage spawn one child per
-angle, in one message, because the combined pass is known to under-sweep the reuse lens.
-`conventions` is not a cleanup check: it reports lines that break a rule an `AGENTS.md` states,
-quoting the rule, the line and the file it came from.
+`altitude`, `conventions` or `comments`. Omit it for the combined pass; for full coverage spawn
+one child per angle, in one message, because the combined pass is known to under-sweep the reuse
+lens. `conventions` is not a cleanup check: it reports lines that break a rule an `AGENTS.md`
+states, quoting the rule, the line and the file it came from. `comments` is authored here, a
+kill-biased comment lens: a comment survives only by matching one of five keep clauses.
 
 See [built-in agents](default-agents.md#the-six-agents) for the rubric behind it.
 

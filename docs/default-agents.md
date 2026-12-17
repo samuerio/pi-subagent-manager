@@ -46,13 +46,18 @@ level of its subtree. A work tool the main session never activated stays absent.
 - **`librarian`** understands repositories outside the workspace, locally or by cloning through its
   skill's `checkout.sh`.
 - **`simplifier`** reports simplification findings instead of editing: behavior stays exact, and
-  every finding carries its location, a summary, evidence, concrete cost, a recommended fix, and
-  the behavior the fix must preserve. It takes a typed `target` (`working-tree`, `branch`,
+  every finding is self-contained: its location, what it found and why it costs, and the smallest
+  fix including any behavior that must survive it. The combined pass writes that as six fields
+  (location, summary, evidence, concrete cost, recommended fix, behavior preservation); an angle
+  child answers in reviewer-style prose, the location on the title line followed by why and the
+  fix. It takes a typed `target` (`working-tree`, `branch`,
   `commit`, `paths`) plus `targetRef`, and an optional `angle` (`reuse`, `simplification`,
-  `efficiency`, `altitude`, `conventions`) that narrows one child to a single lens: omit it for
-  the combined pass, or spawn one child per angle, for full coverage. The `conventions`
-  lens is the odd one out: it is not a cleanup check but a rule check, reporting lines that
-  break a rule an `AGENTS.md` states, quoting the rule, the line and the file it came from. It
+  `efficiency`, `altitude`, `conventions`, `comments`) that narrows one child to a single lens:
+  omit it for the combined pass, or spawn one child per angle, for full coverage. The
+  `conventions` lens is not a cleanup check but a rule check, reporting lines that break a rule
+  an `AGENTS.md` states, quoting the rule, the line and the file it came from; `comments` is
+  authored here rather than ported, a kill-biased comment lens whose keep list is narrower than
+  the combined pass's prose. It
   reads `AGENTS.md` and `REVIEW_GUIDELINES.md` itself, and runs a single
   read-only pass that treats zero findings as a valid outcome. It never edits files and never
   mutates git state, so it can run alongside `reviewer_spawn` on the same target; whoever applies

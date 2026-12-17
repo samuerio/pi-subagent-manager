@@ -344,9 +344,9 @@ Spawns a read-only reviewer that reports findings instead of editing, so it can 
 - \`target: commit\` + \`targetRef: abc1234\` for one commit
 - \`target: paths\` + \`targetRef: src/orch,docs/\` for these files or directories as they stand
 
-Optional \`angle\` narrows one child to one lens: \`reuse\`, \`simplification\`, \`efficiency\`, \`altitude\` or \`conventions\`; omit for the combined pass. For full coverage spawn ${SIMPLIFIER_ANGLES.length} children, one per angle: the combined pass under-sweeps the reuse lens.
+Optional \`angle\` narrows one child to one lens: \`reuse\`, \`simplification\`, \`efficiency\`, \`altitude\`, \`conventions\` or \`comments\`; omit for the combined pass. For full coverage spawn ${SIMPLIFIER_ANGLES.length} children, one per angle: the combined pass under-sweeps the reuse lens.
 
-The simplifier reads the repo itself: there is no prose channel beyond naming the scope. Each finding carries its location, a summary, evidence, concrete cost, a recommended fix, and the behavior the fix must preserve; you or a task child apply them and run the tests. Behavior-changing work is not for it; bugs belong to reviewer_spawn.`;
+The simplifier reads the repo itself: there is no prose channel beyond naming the scope. Each finding is self-contained: its location, what it found and why it costs, and the smallest fix; you or a task child apply them and run the tests. Behavior-changing work is not for it; bugs belong to reviewer_spawn.`;
 
 /**
  * The six built-in agents, in registration order. Adding an agent means adding

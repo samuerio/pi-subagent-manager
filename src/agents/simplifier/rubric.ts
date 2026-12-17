@@ -13,7 +13,9 @@
  * `conventions`, is not a cleanup lens: it models Claude Code's /code-review
  * conventions dimension, adapted to AGENTS.md, and exists because the
  * single-angle contract tells a child that everything outside its lens stays
- * unreported. Do not "restore" the angle contract into the taste rubric or
+ * unreported. The sixth, `comments`, is authored here rather than ported: it
+ * states the same comment stance the taste rubric carries, with the full keep
+ * list and the suppression audit. Do not "restore" the angle contract into the taste rubric or
  * vice versa: the two are deliberately separate prompts, selected per spawn by
  * `composeSystemPrompt`.
  *
@@ -27,16 +29,19 @@
  *   task child) validates, applies and tests. Read-only behavior is
  *   prompt-enforced, matching the reviewer, and the tool allowlist drops
  *   edit/write so the boundary is enforced twice.
- * - The per-finding contract (location, summary, evidence, concrete cost,
- *   recommended fix, behavior preservation) exists because findings cross a
- *   context boundary: the caller never saw the reviewer's exploration, so
- *   every finding must be self-contained. The "concrete cost" wording
- *   mirrors Claude Code's /simplify agent contract; the dedup key "same line
- *   or mechanism" is borrowed from it verbatim.
- * - Behavior preservation is stated per finding, as a claim the caller
- *   verifies when applying, not a guarantee: there are no baseline/after
- *   test runs, because a read-only child must not generate caches or
- *   artifacts that would pollute a parallel reviewer's view of the tree.
+ * - The per-finding contract exists because findings cross a context
+ *   boundary: the caller never saw the reviewer's exploration, so every
+ *   finding must be self-contained. The combined pass spells that out as six
+ *   fields (location, summary, evidence, concrete cost, recommended fix,
+ *   behavior preservation); the angle pass answers in reviewer-style prose
+ *   instead, because six separate fields made the child restate one fact
+ *   three times. The "concrete cost" wording mirrors Claude Code's /simplify
+ *   agent contract; the dedup key "same line or mechanism" is borrowed from
+ *   it verbatim.
+ * - Behavior preservation stays a claim the caller verifies when applying,
+ *   not a guarantee: there are no baseline/after test runs, because a
+ *   read-only child must not generate caches or artifacts that would pollute
+ *   a parallel reviewer's view of the tree.
  * - TARGET vocabulary matches the reviewer's four kinds, including
  *   `commit:<sha>`; the branch recipe interpolates `BRANCH_RESOLVE_RECIPE`
  *   from src/agents/targets.ts so reviewer and simplifier resolve the same
@@ -56,6 +61,7 @@ export const SIMPLIFIER_ANGLES = [
   "efficiency",
   "altitude",
   "conventions",
+  "comments",
 ] as const;
 export type SimplifierAngle = (typeof SIMPLIFIER_ANGLES)[number];
 
@@ -66,18 +72,35 @@ export const ANGLE_TAG: Record<SimplifierAngle, string> = {
   efficiency: "Efficiency",
   altitude: "Altitude",
   conventions: "Conventions",
+  comments: "Comments",
 };
 
 /**
- * The angle definitions: verbatim Claude Code text, pinned by
- * tests/simplifier-spec.test.ts. The four cleanup angles are the /simplify
- * angle blocks (ccVersion 2.1.154, edited 2.1.216); `conventions` is the
- * /code-review conventions dimension (ccVersion 2.1.329). Exactly two
- * deviations are allowed, both recorded at the pin: D1 rewrites CLAUDE.md to
- * this package's AGENTS.md / AGENTS.override.md / ~/.pi/agent/AGENTS.md, and D2
- * turns the conventions lens' silent empty return into the reply contract's
- * sentinel. The selected definition is the only lens an angle-mode child sees;
- * the others never enter its prompt.
+ * The comment stance, shared by the taste rubric and the `comments` angle so
+ * the two prompts never disagree: the code is the explanation, and a comment
+ * survives only by matching a keep clause. The clauses are poteto's (pstack
+ * comment-sicko), narrowed to this package's vocabulary; a provenance or pin
+ * note is deliberately absent, because a pin belongs in the test enforcing it.
+ */
+const COMMENT_STANCE =
+  "The code is the explanation: a comment earns its place only through a keep clause, and when you are not sure a clause applies, the comment dies. A comment that fits no clause is a finding even when it sounds valuable.";
+
+const COMMENT_KEEP_CLAUSES: readonly string[] = [
+  "legal or license headers",
+  "non-obvious behavior forced by an external dependency, platform, vendor or protocol this repository cannot reshape",
+  "`prettier-ignore` or a lint suppression whose rule is faulty, pedantic or style-only",
+  "doc comments that define a public API contract (the exported surface callers outside this repository code against)",
+  "a pointer to an issue, RFC or spec for a constraint the code cannot express; the pointer only, never an explanation in prose",
+];
+
+/**
+ * The angle definitions, pinned by tests/simplifier-spec.test.ts: the five
+ * upstream angles are verbatim Claude Code text (four /simplify cleanup angle
+ * blocks, ccVersion 2.1.154 edited 2.1.216, and the /code-review conventions
+ * dimension, ccVersion 2.1.329) with only D1/D2 applied at the pin, while
+ * `comments` is authored in this package and pinned there as such. The
+ * selected definition is the only lens an angle-mode child sees; the others
+ * never enter its prompt.
  */
 export const ANGLE_DEFINITIONS: Record<SimplifierAngle, string> = {
   reuse:
@@ -90,6 +113,18 @@ export const ANGLE_DEFINITIONS: Record<SimplifierAngle, string> = {
     "Check that each change fixes the root cause at the right depth rather than patching a symptom with a fragile bandaid. Special cases layered on shared infrastructure are a sign the fix isn't deep enough — prefer the simpler, more general change to the underlying mechanism over adding special cases, and name that change.",
   conventions:
     "Find the AGENTS.md files that govern the changed code: the repo-root AGENTS.md, plus any AGENTS.md or AGENTS.override.md in a directory that is an ancestor of a changed file (a directory's AGENTS.md only applies to files at or below it). Search for them in a command of its own, not on the `git diff` line, with every pattern quoted. Read each one that exists. The user-level ~/.pi/agent/AGENTS.md governs too, but take it only from your context, where the session puts it if it exists: if it isn't shown there, skip it, and never search for it, list it or read it. Then check the diff for clear violations of the rules these files state.\n\nOnly flag a violation when you can quote the exact rule and the exact line that breaks it — no style preferences, no vague \"spirit of the doc\" inferences. In the finding, name the AGENTS.md path and quote the rule so the report can cite it. If no AGENTS.md applies, report no findings for this angle.",
+  comments: `${COMMENT_STANCE}
+
+Keep clauses, nothing wider:
+${COMMENT_KEEP_CLAUSES.map((clause) => `- ${clause}`).join("\n")}
+
+A surprise in our own code is not a keep clause: report the comment and the smallest local rename, extraction or type change that makes the behavior self-evident. A rearchitecture is another lens's finding, not this one's.
+
+"IMPORTANT", "do not remove", "too risky", "fine for now" and their long justifications are scent, not conviction. Read the nearby code first: a constraint no code, test or type backs is a finding.
+
+Suppressions (\`eslint-disable\`, \`@ts-ignore\`, \`@ts-expect-error\`) are ruled on before the comment is: look the rule up, and when it guards real behavior, report the suppression and the smallest change to the symbol that removes the need for it.
+
+Recommended fix: delete the comment. When it carried a constraint worth keeping, encode it as a type, assertion, constant name or test first, but only when that is cheap and local; suggest a repository-wide lint rule only when the same shape recurs. Behavior preservation: the behavior the comment described, which code, tests and types must keep carrying once it is gone.`,
 };
 
 /**
@@ -197,13 +232,6 @@ const AMBIGUOUS = `## When the target stays ambiguous
 
 If the target leaves two plausible scopes, call \`agent_pause\` with one precise question. Reviewing the wrong files produces irrelevant findings.`;
 
-/**
- * One language for every report this agent hands back, appended as the last line
- * of both prompts rather than carried by the shared procedure: the angle pass
- * appends its lens after the procedure, so only a tail keeps the two variants
- * telling the model the same thing in the same place. The tag exemption is the
- * agent's own vocabulary, which stays comparable across callers.
- */
 const REPLY_LANGUAGE = "Answer in Chinese; keep the category tags in English.";
 
 /** The taste pass's reply format: the seven-category vocabulary and its own fallback line. */
@@ -231,20 +259,17 @@ If no actionable findings remain and the scope resolved cleanly, return exactly:
 No actionable simplification findings.`;
 
 /**
- * The angle pass's reply format, ported from the A/B-tested review skill:
- * the selected angle is the only tag, the six fields keep the skill's
- * wording, and the fallback line is angle-neutral.
+ * The angle pass's reply format: reviewer-style prose rather than the taste
+ * pass's field skeleton, because six fields made the child render one fact
+ * three times. The finding's own `path:line` rides the title line so it is the
+ * first backticked location in the block (prose citations come after), and
+ * the fallback line is angle-neutral.
  */
 function angleFormat(angle: SimplifierAngle): string {
   const tag = ANGLE_TAG[angle];
-  return `### [${tag}] Concise actionable title
+  return `### [${tag}] \`relative/path/to/file:line\` Concise actionable title
 
-- Location: \`relative/path/to/file:line\` - this exact format, so cross-report dedup works
-- Summary: one sentence
-- Evidence: the code, helper, caller, or convention that supports the finding
-- Concrete cost: what is duplicated, wasted, or harder to understand, maintain, debug, or extend
-- Recommended fix: the smallest practical change
-- Behavior preservation: which behaviors, contracts, side effects and edge cases the fix must preserve. "None beyond identifier consistency" is a valid entry for trivial renames. This field is a claim the caller verifies at apply time, not a guarantee.
+One to three sentences of prose: the code, helper, caller or convention that supports the finding and what it costs. Every factual claim carries its own \`path:line\` cite; quote at most ~15 words of any comment or code, never whole blocks, and state each fact once. The last sentence is the smallest practical fix, named concretely enough to apply without re-deriving the analysis; when the change is not comment-only or rename-only, end with one clause naming the behavior, contract or side effect that must survive it.
 
 The angle doubles as the category tag: every finding title uses [${tag}].
 
@@ -309,8 +334,7 @@ Identify opportunities to simplify code structure by:
 - Improving readability through clear variable and function names
 - Consolidating related logic
 - Reusing existing utilities and helpers when their semantics match
-- Removing unnecessary comments that describe obvious code
-- Remove comments that narrate change history: change-log lists and "previously"/"was changed to" notes restate a past state of the code and belong to git log, not the file
+- Comments: ${COMMENT_STANCE} Keep only: ${COMMENT_KEEP_CLAUSES.join("; ")}.
 - IMPORTANT: Avoid nested ternary operators - prefer switch statements or if/else chains for multiple conditions
 - Choose clarity over brevity - explicit code is often better than overly compact code
 
@@ -326,10 +350,6 @@ Avoid over-simplification that could:
 - Remove helpful abstractions that improve code organization
 - Prioritize "fewer lines" over readability (e.g., nested ternaries, dense one-liners)
 - Make the code harder to debug or extend
-- Delete comments that explain invariants, non-obvious constraints, or the reason behind a workaround; why-information is rarely recoverable from git blame
-
-A comment that both narrates a change and explains why the current code is shaped as it is counts as why-information: keep it, or trim it to the why.
-
 Do not recommend introducing an abstraction merely to remove a small amount of duplication. The resulting code must be easier to understand and maintain.
 
 ## 5. Focus Scope
@@ -365,6 +385,6 @@ Work exactly one angle this run:
 
 Every finding must sit inside this angle. Real issues outside it stay unreported: the caller runs one child per angle, so out-of-angle findings duplicate another child's work.${ruleFence}
 
-The ${tag} lens narrows the guardrails, not weakens them: behavior preservation, read-only scope and the six-field format all still apply.`;
+The ${tag} lens narrows the guardrails, not weakens them: the reply format's per-claim citations and closing fix sentence, behavior preservation, and read-only scope all still apply.`;
   return `${procedure}\n\n---\n\n${guidelines}\n\n${REPLY_LANGUAGE}`;
 }
