@@ -7,7 +7,7 @@ import {
 } from "./simplifier/target.ts";
 import { SIMPLIFIER_ANGLES, SIMPLIFIER_SYSTEM_PROMPT } from "./simplifier/rubric.ts";
 import { BRANCH_RESOLVE_RECIPE } from "./targets.ts";
-import { type AgentSpec, type AgentSpecName } from "../types.ts";
+import { AGENT_SPEC_NAMES, type AgentSpec, type AgentSpecName } from "../types.ts";
 
 /**
  * Built-in agent specs. This file is the single source of truth for what a
@@ -367,17 +367,16 @@ export const AGENT_SPECS: readonly AgentSpec[] = [
     // are bound to the caller's path, and a worker that could delegate would no
     // longer be the deepest level of its own subtree.
     //
-    // Computed on read against the roster installed right now: `orchestratorTools`
-    // defaults to the live spawn verbs, so an agent added through `setAgentSpecs` is
-    // subtracted too instead of only the shipped six. A getter rather than a literal
-    // because a spec constant cannot call a function that reads module state during
-    // module initialization.
-    get disallowedTools(): string[] {
-      return orchestratorTools();
-    },
-    // Browser automation is inherited by name from the main session instead of being
-    // shipped with the package, so one installed copy serves both.
-    skills: ["playwright-cli"],
+    // The SHIPPED roster: `orchestratorTools` defaults to the live spawn verbs, but
+    // a spec constant cannot call a function that reads module state during module
+    // initialization, so this passes `AGENT_SPEC_NAMES` explicitly. An embedder
+    // that installs its own table through `setAgentSpecs` must add those spawn
+    // verbs to this subtraction itself.
+    disallowedTools: [...orchestratorTools(AGENT_SPEC_NAMES.map(spawnToolName))],
+    // The worker takes whatever skills the main session has discovered: a delegated
+    // job is not predictable up front, and a whitelist goes stale the moment a new
+    // skill is installed. The package ships no skill assets of its own.
+    skills: true,
     // The spec that writes code, so the project's own AGENTS.md files are worth
     // loading before the child reads anything. The reviewer and simplifier opt
     // in as well: their rules shape findings, and the caller's checkout is what
@@ -506,10 +505,9 @@ export function spawnToolName(name: string): string {
  * calls a caller uses on its own children. A spec that must not delegate lists
  * these in `disallowedTools`.
  *
- * `spawnVerbs` defaults to the live roster, which is what the built-in `task` entry
- * reads through its getter, so the subtraction follows whatever table is installed.
- * A hand-written spec literal built before `setAgentSpecs` runs calls this with its
- * own names instead, because the roster it will run under does not exist yet.
+ * `spawnVerbs` defaults to the live roster; the built-in `task` entry passes the
+ * shipped `AGENT_SPEC_NAMES` instead, because a spec constant is evaluated during
+ * module initialization, before any table can be installed.
  */
 export function orchestratorTools(spawnVerbs: readonly string[] = spawnToolNames()): string[] {
   return [...spawnVerbs, "agent_wait", "agent_status", "agent_output", "agent_steer", "agent_stop"];

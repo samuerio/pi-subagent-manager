@@ -19,19 +19,20 @@ existing agent's history.
 | `simplifier` | `simplifier_spawn` | `subagents` | read, bash, grep, find, ls, progress/pause                                               |
 | `reviewer`   | `reviewer_spawn`   | `subagents` | read, bash, grep, find, ls, progress/pause                                               |
 
-`task` has no allowlist of its own: it writes only `disallowedTools`, computed when it is read
-against the roster installed at that moment, so it starts from the tools the main session currently
-exposes and a newly installed extension or activated MCP server reaches it without editing the spec
-table. This build's builtins are always part of that pool, even when the main session's mode hides
-them.
-Everything the orchestrator owns (the spawn verbs plus `agent_wait`, `agent_steer`, `agent_status`,
+`task` has no allowlist of its own: it writes only `disallowedTools`, the shipped roster's spawn
+verbs, so it starts from the tools the main session currently exposes and a newly installed
+extension or activated MCP server reaches it without editing the spec table. This build's builtins
+are always part of that pool, even when the main session's mode hides them.
+Everything the orchestrator owns (those spawn verbs plus `agent_wait`, `agent_steer`, `agent_status`,
 `agent_output`, `agent_stop`) is subtracted again, which is what keeps a `task` child the deepest
-level of its subtree. A work tool the main session never activated stays absent.
+level of its subtree. A work tool the main session never activated stays absent. An embedder that
+installs its own table through `setAgentSpecs` must add its own spawn verbs to this subtraction
+itself, because `task`'s list is the shipped `AGENT_SPEC_NAMES`.
 
 - **`task`** does the work: implementation, refactoring, debugging, and any bounded job. It searches
-  with its own `grep`/`find`/`bash` and writes the change itself. It also inherits the
-  `playwright-cli` skill from the main session (whitelisted by name, never shipped with the package),
-  so browser end-to-end tests run through its own `bash` instead of needing a second agent. No
+  with its own `grep`/`find`/`bash` and writes the change itself. It also inherits every skill the
+  main session has discovered (never shipped with the package), so a delegated job keeps the
+  capabilities the parent had, such as browser automation through its own `bash`. No
   built-in agent delegates: only `/root` orchestrates, and a `task` child is the deepest level a
   spawn can reach. It is also the only agent that receives the project's context
   spawn can reach. It receives the project's context files (`AGENTS.md` and friends) in its system
@@ -47,10 +48,10 @@ level of its subtree. A work tool the main session never activated stays absent.
   skill's `checkout.sh`.
 - **`simplifier`** reports simplification findings instead of editing: behavior stays exact, and
   every finding is self-contained: its location, what it found and why it costs, and the smallest
-  fix including any behavior that must survive it. The combined pass writes that as six fields
-  (location, summary, evidence, concrete cost, recommended fix, behavior preservation); an angle
-  child answers in reviewer-style prose, the location on the title line followed by why and the
-  fix. It takes a typed `target` (`working-tree`, `branch`,
+  fix including any behavior that must survive it. Both passes answer in the same terse prose
+  shape: the location rides the title line, then one paragraph of why and the fix; the combined
+  pass keeps its seven-category vocabulary and its own sentinel. It takes a typed `target`
+  (`working-tree`, `branch`,
   `commit`, `paths`) plus `targetRef`, and an optional `angle` (`reuse`, `simplification`,
   `efficiency`, `altitude`, `conventions`, `comments`) that narrows one child to a single lens:
   omit it for the combined pass, or spawn one child per angle, for full coverage. The

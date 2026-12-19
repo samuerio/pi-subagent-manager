@@ -31,17 +31,20 @@
  *   edit/write so the boundary is enforced twice.
  * - The per-finding contract exists because findings cross a context
  *   boundary: the caller never saw the reviewer's exploration, so every
- *   finding must be self-contained. The combined pass spells that out as six
- *   fields (location, summary, evidence, concrete cost, recommended fix,
- *   behavior preservation); the angle pass answers in reviewer-style prose
- *   instead, because six separate fields made the child restate one fact
- *   three times. The "concrete cost" wording mirrors Claude Code's /simplify
- *   agent contract; the dedup key "same line or mechanism" is borrowed from
- *   it verbatim.
- * - Behavior preservation stays a claim the caller verifies when applying,
- *   not a guarantee: there are no baseline/after test runs, because a
- *   read-only child must not generate caches or artifacts that would pollute
- *   a parallel reviewer's view of the tree.
+ *   finding must be self-contained. Both passes answer in one reviewer-style
+ *   prose shape (`proseFormat`): the finding's own `path:line` rides the
+ *   title line so it is the block's first backticked location, one paragraph
+ *   carries the evidence (each claim cited) and the cost, and its closing
+ *   sentence names the smallest practical fix. Six separate fields were
+ *   removed because they made the child restate one fact three times. The
+ *   dedup key "same line or mechanism" is borrowed from Claude Code's
+ *   /simplify agent contract verbatim.
+ * - Behavior preservation is a closing clause in that paragraph, emitted
+ *   only when the change is not comment-only or rename-only, and stays a
+ *   claim the caller verifies when applying, not a guarantee: there are no
+ *   baseline/after test runs, because a read-only child must not generate
+ *   caches or artifacts that would pollute a parallel reviewer's view of the
+ *   tree.
  * - TARGET vocabulary matches the reviewer's four kinds, including
  *   `commit:<sha>`; the branch recipe interpolates `BRANCH_RESOLVE_RECIPE`
  *   from src/agents/targets.ts so reviewer and simplifier resolve the same
@@ -234,15 +237,30 @@ If the target leaves two plausible scopes, call \`agent_pause\` with one precise
 
 const REPLY_LANGUAGE = "Answer in Chinese; keep the category tags in English.";
 
-/** The taste pass's reply format: the seven-category vocabulary and its own fallback line. */
-const TASTE_FORMAT = `### [Category] Concise actionable title
+/**
+ * The one reply shape both passes share; only the tag placeholder, the
+ * category vocabulary (passed as `tail`) and the fallback line differ. The
+ * finding's own `path:line` rides the title line so it is the block's first
+ * backticked location (prose citations come after), and `tail` is inserted
+ * after the prose paragraph, before the tag reminder.
+ */
+function proseFormat(tag: string, fallback: string, tail = ""): string {
+  return `### [${tag}] \`relative/path/to/file:line\` Concise actionable title
 
-- Location: \`relative/path/to/file:line\`
-- Summary: Describe the unnecessary complexity, redundancy, inconsistency, or maintainability issue.
-- Evidence: Identify the relevant code, existing implementation, caller, or project convention that supports the finding.
-- Concrete cost: Explain what is duplicated, wasted, obscured, or unnecessarily difficult to understand, maintain, debug, or extend.
-- Recommended fix: Describe the smallest practical simplification, concrete enough that the caller can apply it without re-deriving the analysis.
-- Behavior preservation: State which existing behaviors, contracts, side effects, and edge cases the proposed change must preserve. This is a claim the caller verifies when applying, not a guarantee; a pure rename may state "None beyond identifier consistency".
+One to three sentences of prose: the code, helper, caller or convention that supports the finding and what it costs. Every factual claim carries its own \`path:line\` cite; quote at most ~15 words of any comment or code, never whole blocks, and state each fact once. The last sentence is the smallest practical fix, named concretely enough to apply without re-deriving the analysis; when the change is not comment-only or rename-only, end with one clause naming the behavior, contract or side effect that must survive it.${tail}
+
+The category tag comes first: every finding title uses [${tag}].
+
+If no actionable findings remain and the scope resolved cleanly, return exactly:
+
+${fallback}`;
+}
+
+/** The taste pass's reply format: prose plus the seven-category vocabulary. */
+const TASTE_FORMAT = proseFormat(
+  "Category",
+  "No actionable simplification findings.",
+  `
 
 Use one of these categories:
 
@@ -252,30 +270,15 @@ Use one of these categories:
 - Readability
 - Consistency
 - Abstraction
-- Documentation
-
-If no actionable findings remain and the scope resolved cleanly, return exactly:
-
-No actionable simplification findings.`;
+- Documentation`,
+);
 
 /**
- * The angle pass's reply format: reviewer-style prose rather than the taste
- * pass's field skeleton, because six fields made the child render one fact
- * three times. The finding's own `path:line` rides the title line so it is the
- * first backticked location in the block (prose citations come after), and
- * the fallback line is angle-neutral.
+ * The angle pass's reply format: the same prose shape with the angle's own
+ * tag and its angle-neutral fallback line.
  */
 function angleFormat(angle: SimplifierAngle): string {
-  const tag = ANGLE_TAG[angle];
-  return `### [${tag}] \`relative/path/to/file:line\` Concise actionable title
-
-One to three sentences of prose: the code, helper, caller or convention that supports the finding and what it costs. Every factual claim carries its own \`path:line\` cite; quote at most ~15 words of any comment or code, never whole blocks, and state each fact once. The last sentence is the smallest practical fix, named concretely enough to apply without re-deriving the analysis; when the change is not comment-only or rename-only, end with one clause naming the behavior, contract or side effect that must survive it.
-
-The angle doubles as the category tag: every finding title uses [${tag}].
-
-If no actionable findings remain and the scope resolved cleanly, return exactly:
-
-No actionable findings.`;
+  return proseFormat(ANGLE_TAG[angle], "No actionable findings.");
 }
 
 /**

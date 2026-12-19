@@ -94,10 +94,10 @@ four kinds as the reviewer, resolving the scope itself but never editing:
 No `pr` target exists: an unusable descriptor makes the simplifier pause and ask rather than
 fall back to the default. It runs one read-only pass, never mutates git state, and makes every
 finding self-contained: its location, what it found and why it costs, and the smallest fix
-including any behavior that must survive it. The combined pass writes that as six fields
-(location, summary, evidence, concrete cost, recommended fix, behavior preservation); an angle
-child answers in reviewer-style prose, the location on the title line followed by why and the
-fix. Zero findings is a valid outcome, stated as the exact line
+including any behavior that must survive it. Both passes answer in the same terse prose shape:
+the location rides the title line, then one paragraph of why and the fix, the combined pass
+keeping its seven-category vocabulary and its own sentinel. Zero findings is a valid outcome,
+stated as the exact line
 `No actionable simplification findings.` on the combined pass and `No actionable findings.` on
 a single-angle pass. Because it is read-only like the reviewer, and both resolve `branch:<base>`
 through the same shared recipe, the two can run in parallel on the same target; whoever applies

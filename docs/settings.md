@@ -255,8 +255,9 @@ the field, so it triggers nothing.
   skill surface. `skills: true` loads every skill discovered for the main session;
   `skills: ["name", ...]` picks skills by their SKILL.md frontmatter name. Both fields read the same
   way: absent means "none", `true` means "whatever the main session has". The extension ships
-  no skill assets of its own — `task`'s `playwright-cli` and `librarian`'s `librarian` both live in the
-  main session's skill directories, so one installed copy serves every child. Inheritance is
+  no skill assets of its own — `task` takes every discovered skill and `librarian` takes
+  `librarian`, both from the main session's skill directories, so one installed copy serves every
+  child. Inheritance is
   filesystem/configuration discovery, not an exact copy of the main session: CLI-only skill flags and
   the main session's own additional paths are not inherited. A whitelisted name the host does not
   provide is reported as a `warning` on the thread, because that is a configuration error, not a

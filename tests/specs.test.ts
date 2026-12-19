@@ -5,12 +5,9 @@ import {
   getAgentSpec,
   listAgentSpecs,
   orchestratorTools,
-  resetAgentSpecs,
   resolveAgentTools,
-  setAgentSpecs,
   specToolPolicy,
   spawnToolName,
-  spawnToolNames,
   toolSelection,
   toolSurface,
 } from "../src/agents/specs.ts";
@@ -148,35 +145,6 @@ test("no agent delegates; every agent reports progress and pauses", () => {
   }
 });
 
-test("task's subtraction follows the roster setAgentSpecs installs", () => {
-  // `task`'s `disallowedTools` is a getter, not a shipped constant: an embedder
-  // that installs its own table gets its own spawn verbs subtracted too, which is
-  // the promise docs/default-agents.md makes.
-  const custom = {
-    name: "custom",
-    description: "custom test agent",
-    systemPrompt: "child prompt",
-    tools: [],
-    role: "subagents" as const,
-  };
-  try {
-    setAgentSpecs([...AGENT_SPECS, custom]);
-    const subtracted = getAgentSpec("task").disallowedTools ?? [];
-    // The shipped six plus the installed one, in the live roster's order.
-    assert.deepEqual(subtracted, [
-      ...spawnToolNames(),
-      "agent_wait",
-      "agent_status",
-      "agent_output",
-      "agent_steer",
-      "agent_stop",
-    ]);
-    assert.ok(subtracted.includes("custom_spawn"));
-  } finally {
-    resetAgentSpecs();
-  }
-});
-
 test("no agent carries a model; routing is a role name", () => {
   for (const spec of AGENT_SPECS) {
     for (const field of ["model", "models", "thinkingLevel", "modelSuggestions"]) {
@@ -188,17 +156,15 @@ test("no agent carries a model; routing is a role name", () => {
   assert.equal(getAgentSpec("oracle").role, "oracle");
 });
 
-test("nothing ships a skill; the worker and the librarian inherit theirs by name", () => {
+test("nothing ships a skill; the worker takes them all and the librarian inherits by name", () => {
   // Both capabilities are ordinary main-session skills, so the package carries no skill
-  // assets at all and every child's surface comes from the same whitelist mechanism.
+  // assets at all and every child's surface comes from the same inheritance mechanism.
   assert.deepEqual(
     AGENT_SPECS.filter((spec) => spec.skills !== undefined).map((spec) => spec.name),
     ["task", "librarian"],
   );
-  assert.deepEqual(getAgentSpec("task").skills, ["playwright-cli"]);
+  assert.equal(getAgentSpec("task").skills, true);
   assert.deepEqual(getAgentSpec("librarian").skills, ["librarian"]);
-  const shipped = AGENT_SPECS.filter((spec) => spec.skills === true);
-  assert.deepEqual(shipped, []);
 });
 
 test("the worker and both review agents opt into the project's context files", () => {

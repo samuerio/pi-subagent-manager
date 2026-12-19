@@ -259,13 +259,17 @@ test("the simplifier selects its system prompt by angle", () => {
         assert.equal(prompt.includes(fragment), other === angle, `${other} leaked into ${angle}`);
       }
   }
-  // The taste pass keeps the six-field skeleton; only the angle pass went
-  // prose, and the two never share a prompt.
+  // Both passes share the one prose reply shape; the taste pass just uses the
+  // Category placeholder and its own vocabulary and sentinel.
   const taste = select({ target: "working-tree" });
-  assert.match(taste, /- Concrete cost:/);
-  assert.match(taste, /- Behavior preservation:/);
-  assert.match(taste, /- Evidence:/);
-  assert.match(taste, /- Summary:/);
+  assert.match(taste, /### \[Category\] `relative\/path\/to\/file:line` Concise actionable title/);
+  assert.doesNotMatch(taste, /- Concrete cost:|- Behavior preservation:/);
+  assert.doesNotMatch(taste, /- Summary:|- Evidence:|- Recommended fix:/);
+  assert.match(
+    taste,
+    /- (Reuse|Complexity|Redundancy|Readability|Consistency|Abstraction|Documentation)/,
+  );
+  assert.match(taste, /No actionable simplification findings\./);
   // Garbage fails in the tool's voice before any child starts.
   assert.throws(() => select({ target: "working-tree", angle: "style" }), /angle must be one of/);
 });
